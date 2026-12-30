@@ -65,6 +65,34 @@ def run_adb(adb_path: str, *args: str, timeout: int = 15) -> subprocess.Complete
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kwargs)
 
 
+def get_quest_wifi_ip(adb_path: str, serial: str) -> str | None:
+    """Return the Quest's current wlan0 IPv4 address if connected to Wi-Fi."""
+    import re
+    res = run_adb(adb_path, "-s", serial, "shell", "ip", "-f", "inet", "addr", "show", "wlan0", timeout=6)
+    if res.returncode != 0:
+        return None
+    m = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", res.stdout or "")
+    return m.group(1) if m else None
+
+
+def ensure_wireless_adb_ready(adb_path: str, usb_serial: str) -> str | None:
+    """Enable tcpip 5555 on a USB-connected Quest and connect over Wi-Fi so unplugging works seamlessly."""
+    if ":" in usb_serial:
+        return usb_serial
+    ip = get_quest_wifi_ip(adb_path, usb_serial)
+    if not ip:
+        return None
+    target = f"{ip}:5555"
+    # Check if already connected wirelessly to this target.
+    res = run_adb(adb_path, "devices")
+    if res.returncode == 0 and f"{target}\tdevice" in res.stdout:
+        return target
+    run_adb(adb_path, "-s", usb_serial, "tcpip", "5555", timeout=8)
+    time.sleep(1.5)
+    run_adb(adb_path, "connect", target, timeout=6)
+    return target
+
+
 def get_connected_device(adb_path: str, wireless_target: str | None = None) -> str | None:
     res = run_adb(adb_path, "devices")
     if res.returncode != 0:

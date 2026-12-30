@@ -60,6 +60,7 @@ from gilla_bot import (
     apply_never_sleep_settings,
     count_connected_udp_sockets,
     detect_gilla_package,
+    ensure_wireless_adb_ready,
     find_adb,
     get_app_pid_and_uid,
     get_connected_device,
@@ -778,6 +779,16 @@ class BotController:
             return
 
         self.serial = serial
+        if ":" not in serial:
+            self.log(f"[ADB] USB Quest detected ({serial}) — enabling Wireless ADB (port 5555)...")
+            w_target = ensure_wireless_adb_ready(adb_path, serial)
+            if w_target:
+                self.wireless_target = w_target
+                self.cfg["wireless_target"] = w_target
+                save_config(self.cfg)
+                serial = get_connected_device(adb_path, w_target) or serial
+                self.log(f"[ADB] Wireless ADB armed at {w_target} — safe to unplug USB!")
+        self.serial = serial
         self._mirror_serial = serial
         self._mirror_restart.set()
         level, weak = get_battery_info(adb_path, serial)
@@ -1465,6 +1476,15 @@ class BotController:
                 continue
 
             if serial != last_serial:
+                if ":" not in serial:
+                    self.log(f"[ADB] USB Quest detected ({serial}) — arming Wireless ADB (port 5555)...")
+                    w_target = ensure_wireless_adb_ready(adb_path, serial)
+                    if w_target:
+                        self.wireless_target = w_target
+                        self.cfg["wireless_target"] = w_target
+                        save_config(self.cfg)
+                        serial = get_connected_device(adb_path, w_target) or serial
+                        self.log(f"[ADB] Wireless ADB armed at {w_target} — safe to unplug USB!")
                 self.serial = serial
                 last_serial = serial
                 last_in_lobby = None
