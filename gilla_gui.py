@@ -11,12 +11,13 @@ __copyright__ = "Copyright (c) 2026 andrecmc. All Rights Reserved."
 __license__ = "All Rights Reserved"
 __repo__ = "https://github.com/andrecmc/gilla-bot"
 __project_id__ = "GILLA-BOT-ACMC-2026-V3.1"
-__version__ = "3.1.0"
+__version__ = "3.1.1"
 
 import base64
 import io
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -223,6 +224,7 @@ class BotController:
         self._rec_audio_path: Path | None = None
         self._rec_out_path: Path | None = None
         self._rec_room_code: str = ""
+        self._rec_start_time: float = 0.0
         self._rec_audio_stop = threading.Event()
         self._rec_audio_thread: threading.Thread | None = None
         self._rec_scrcpy_proc: subprocess.Popen | None = None
@@ -1154,9 +1156,11 @@ class BotController:
             self._rec_h264_path = rec_dir / f".tmp_{stem}.h264"
             self._rec_out_path = rec_dir / f"{stem}.mp4"
             self._rec_room_code = self.room_code
+            self._rec_start_time = time.monotonic()
             try:
                 self._rec_h264_file = open(self._rec_h264_path, "wb")
             except Exception as exc:
+                self._rec_start_time = 0.0
                 self.log(f"[Rec] Failed to open video file: {exc}")
                 return
             self.recording_active = True
@@ -1165,7 +1169,7 @@ class BotController:
                 self._mirror_restart.set()
 
             if self.record_input_device == "quest_output":
-                self._rec_audio_path = rec_dir / f".tmp_{stem}.mka"
+                self._rec_audio_path = rec_dir / f".tmp_{stem}.wav"
                 if self._start_scrcpy_audio(self._rec_audio_path):
                     self.log(f"[Rec] Recording Quest video + internal VR audio -> {self._rec_out_path.name}")
                 else:
@@ -1184,7 +1188,7 @@ class BotController:
                 self._rec_audio_path = None
                 self.log(f"[Rec] Recording video only -> {self._rec_out_path.name}")
 
-    def _start_scrcpy_audio(self, out_mka: Path) -> bool:
+    def _start_scrcpy_audio(self, out_wav: Path) -> bool:
         scrcpy_path = find_scrcpy()
         adb_path = find_adb()
         serial = self.serial or self._mirror_serial
@@ -1201,9 +1205,11 @@ class BotController:
                 [
                     scrcpy_path, "-s", serial,
                     "--audio-source=output",
+                    "--audio-codec=raw",
                     "--audio-buffer=200",
-                    "--no-video", "--no-playback",
-                    f"--record={out_mka}",
+                    "--record-format=wav",
+                    "--no-video", "--no-playback", "--no-window",
+                    f"--record={out_wav}",
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
@@ -1252,6 +1258,12 @@ class BotController:
             audio_path = self._rec_audio_path
             out_path = self._rec_out_path
             room_code = self._rec_room_code or self.room_code
+            rec_elapsed = (
+                max(0.5, time.monotonic() - self._rec_start_time)
+                if self._rec_start_time > 0
+                else 0.0
+            )
+            self._rec_start_time = 0.0
             audio_thread = self._rec_audio_thread
             self._rec_audio_thread = None
             scrcpy_proc = self._rec_scrcpy_proc
@@ -1270,16 +1282,21 @@ class BotController:
                     os.kill(scrcpy_proc.pid, signal.CTRL_BREAK_EVENT)
                 else:
                     scrcpy_proc.terminate()
-                scrcpy_proc.wait(timeout=3.5)
+                scrcpy_proc.wait(timeout=2.5)
             except Exception:
                 try:
-                    scrcpy_proc.kill()
+                    scrcpy_proc.terminate()
+                    scrcpy_proc.wait(timeout=1.5)
                 except Exception:
-                    pass
+                    try:
+                        scrcpy_proc.kill()
+                    except Exception:
+                        pass
             try:
                 if scrcpy_proc.stderr is not None:
                     err_txt = scrcpy_proc.stderr.read().strip()
-                    if err_txt and ("ERROR" in err_txt or "WARN" in err_txt):
+                    audio_missing = audio_path is None or not audio_path.is_file() or audio_path.stat().st_size <= 256
+                    if err_txt and (audio_missing or "ERROR" in err_txt or "WARN" in err_txt):
                         self.log(f"[Rec] scrcpy: {err_txt.splitlines()[-1][:160]}")
             except Exception:
                 pass
@@ -1289,18 +1306,51 @@ class BotController:
         if h264_path and out_path:
             threading.Thread(
                 target=self._mux_recording_thread,
-                args=(h264_path, audio_path, out_path, room_code),
+                args=(h264_path, audio_path, out_path, room_code, rec_elapsed),
                 daemon=True,
             ).start()
 
+    def _measure_h264_fps(self, h264_path: Path, ffmpeg_path: str, rec_elapsed: float) -> tuple[float, int]:
+        """Count raw H.264 frames and derive the real-time average FPS against wall-clock duration."""
+        if rec_elapsed <= 0.0:
+            return 30.0, 0
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            res = subprocess.run(
+                [
+                    ffmpeg_path, "-hide_banner",
+                    "-f", "h264", "-i", str(h264_path),
+                    "-c", "copy", "-f", "null", "NUL" if os.name == "nt" else "/dev/null",
+                ],
+                capture_output=True, text=True, timeout=30, creationflags=creationflags,
+            )
+            matches = re.findall(r"frame=\s*(\d+)", res.stderr or "")
+            if matches:
+                frames = int(matches[-1])
+                if frames > 0:
+                    fps = max(5.0, min(90.0, frames / rec_elapsed))
+                    return fps, frames
+        except Exception:
+            pass
+        return 30.0, 0
+
     def _mux_recording_thread(
-        self, h264_path: Path, audio_path: Path | None, out_path: Path, room_code: str
+        self,
+        h264_path: Path,
+        audio_path: Path | None,
+        out_path: Path,
+        room_code: str,
+        rec_elapsed: float = 0.0,
     ) -> None:
         ffmpeg_path = find_ffmpeg()
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         try:
             has_video = h264_path.is_file() and h264_path.stat().st_size > 1024
-            has_audio = audio_path is not None and audio_path.is_file() and audio_path.stat().st_size > 256
+            audio_size = audio_path.stat().st_size if (audio_path is not None and audio_path.is_file()) else 0
+            has_audio = audio_path is not None and audio_size > 256
+
+            if audio_path is not None and not has_audio:
+                self.log(f"[Rec] Audio track missing/empty ({audio_size} bytes); saving video only.")
 
             # #4 Analyze audio levels for reaction detection / silence skip
             levels = {"peak_db": -99.0, "mean_db": -99.0, "has_reaction": False}
@@ -1321,12 +1371,21 @@ class BotController:
                     self.log("[Rec] Recording skipped (empty capture).")
                 return
 
+            input_fps = 30.0
+            if has_video:
+                input_fps, frame_count = self._measure_h264_fps(h264_path, ffmpeg_path, rec_elapsed)
+                if frame_count > 0:
+                    self.log(f"[Rec] Video timing: {frame_count} frames / {rec_elapsed:.1f}s -> {input_fps:.2f} fps")
+
             if has_video and has_audio and audio_path is not None:
                 cmd = [
                     ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error",
-                    "-f", "h264", "-i", str(h264_path),
+                    "-r", f"{input_fps:.4f}", "-f", "h264", "-i", str(h264_path),
                     "-i", str(audio_path),
+                    "-map", "0:v:0", "-map", "1:a:0",
                     "-vf", "crop=iw/2:ih:0:0",
+                    "-fps_mode", "cfr", "-r", "30",
+                    "-pix_fmt", "yuv420p",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
                     "-c:a", "aac", "-b:a", "128k",
                     "-shortest", "-movflags", "+faststart",
@@ -1335,8 +1394,10 @@ class BotController:
             elif has_video:
                 cmd = [
                     ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error",
-                    "-f", "h264", "-i", str(h264_path),
+                    "-r", f"{input_fps:.4f}", "-f", "h264", "-i", str(h264_path),
                     "-vf", "crop=iw/2:ih:0:0",
+                    "-fps_mode", "cfr", "-r", "30",
+                    "-pix_fmt", "yuv420p",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
                     "-movflags", "+faststart",
                     str(out_path),

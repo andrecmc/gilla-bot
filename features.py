@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.1.1"
 GITHUB_REPO = "andrecmc/gilla-bot"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_PROVENANCE_RAW = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/PROVENANCE.md"
