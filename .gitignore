@@ -1,0 +1,8 @@
+# Build outputs & portable binaries (uploaded via GitHub Releases)
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+recordings/
+.tmp_*

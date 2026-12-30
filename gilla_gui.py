@@ -1,22 +1,24 @@
 """
-GILLA // Broadcast Console — Desktop GUI
+GILLA // Broadcast Console — Desktop GUI (v3.0)
 Copyright (c) 2026 andrecmc. All Rights Reserved.
 Canonical Repository: https://github.com/andrecmc/gilla-bot
 License: Proprietary (see LICENSE)
-Project ID: GILLA-BOT-ACMC-2026-V2.1
+Project ID: GILLA-BOT-ACMC-2026-V3.0
 """
 
 __author__ = "andrecmc"
 __copyright__ = "Copyright (c) 2026 andrecmc. All Rights Reserved."
 __license__ = "All Rights Reserved"
 __repo__ = "https://github.com/andrecmc/gilla-bot"
-__project_id__ = "GILLA-BOT-ACMC-2026-V2.1"
-__version__ = "2.1.0"
+__project_id__ = "GILLA-BOT-ACMC-2026-V3.0"
+__version__ = "3.0.0"
 
 import base64
 import io
 import os
+import random
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -26,15 +28,33 @@ from pathlib import Path
 
 import numpy as np
 import pygame
+import pystray
 import sounddevice as sd
 import webview
 
+from features import (
+    APP_VERSION,
+    GlobalHotkeyManager,
+    analyze_audio_levels,
+    apply_audio_fx,
+    check_for_updates,
+    create_tray_image,
+    decode_audio_to_pcm,
+    extract_room_info_from_jpeg,
+    is_within_schedule,
+    load_clip_meta,
+    load_config,
+    save_clip_meta,
+    save_config,
+    scan_subnet_for_adb,
+    send_discord_webhook,
+    verify_self_integrity,
+    write_wav_bytes,
+)
 from gilla_bot import (
     BASE_DIR,
     DEFAULT_AUDIO,
     DEFAULT_KEEPAWAKE_INTERVAL_SECONDS,
-    DEFAULT_PAUSE_SECONDS,
-    DEFAULT_RESTART_INTERVAL_SECONDS,
     GILLA_PACKAGE,
     RESOURCE_DIR,
     apply_never_sleep_settings,
@@ -51,11 +71,40 @@ from gilla_bot import (
 )
 
 UI_HTML = RESOURCE_DIR / "ui" / "index.html"
-RECORDINGS_DIR = Path.home() / "Downloads" / "gilla_recordings"
+DEFAULT_RECORDINGS_DIR = Path.home() / "Downloads" / "gilla_recordings"
+
+
+def find_scrcpy() -> str | None:
+    bundled = RESOURCE_DIR / "scrcpy" / "scrcpy.exe"
+    if bundled.is_file():
+        return str(bundled)
+    found = shutil.which("scrcpy")
+    if found:
+        return found
+    local_app = os.environ.get("LOCALAPPDATA")
+    if local_app:
+        pkg_root = Path(local_app) / "Microsoft" / "WinGet" / "Packages"
+        if pkg_root.is_dir():
+            for match in pkg_root.rglob("scrcpy.exe"):
+                return str(match)
+    return None
+
+
+def find_ffmpeg() -> str | None:
+    bundled = RESOURCE_DIR / "ffmpeg" / "ffmpeg.exe"
+    if bundled.is_file():
+        return str(bundled)
+    try:
+        import imageio_ffmpeg
+        path = imageio_ffmpeg.get_ffmpeg_exe()
+        if path and Path(path).is_file():
+            return path
+    except Exception:
+        pass
+    return shutil.which("ffmpeg")
 
 
 def list_input_devices() -> list[dict]:
-    """Return available Windows audio input devices for recording player responses."""
     out: list[dict] = []
     seen: set[str] = set()
     try:
@@ -103,73 +152,68 @@ def get_battery_info(adb_path: str, serial: str) -> tuple[int | None, bool]:
     return level, weak
 
 
-def find_scrcpy() -> str | None:
-    """Locate scrcpy (bundled inside EXE, PATH, or WinGet package dir)."""
-    bundled = RESOURCE_DIR / "scrcpy" / "scrcpy.exe"
-    if bundled.is_file():
-        return str(bundled)
-    found = shutil.which("scrcpy")
-    if found:
-        return found
-    local_app = os.environ.get("LOCALAPPDATA")
-    if local_app:
-        pkg_root = Path(local_app) / "Microsoft" / "WinGet" / "Packages"
-        if pkg_root.is_dir():
-            for match in pkg_root.rglob("scrcpy.exe"):
-                return str(match)
-    return None
-
-
-def find_ffmpeg() -> str | None:
-    """Locate ffmpeg (bundled inside EXE, via imageio_ffmpeg, or in PATH)."""
-    bundled = RESOURCE_DIR / "ffmpeg" / "ffmpeg.exe"
-    if bundled.is_file():
-        return str(bundled)
-    try:
-        import imageio_ffmpeg
-        path = imageio_ffmpeg.get_ffmpeg_exe()
-        if path and Path(path).is_file():
-            return path
-    except Exception:
-        pass
-    return shutil.which("ffmpeg")
-
-
 class BotController:
-    """Python API exposed to the pywebview frontend."""
+    """Full v3.0 Python API bridge exposed to pywebview."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._shutdown_event = threading.Event()
-        self._worker_thread: threading.Thread | None = None
-        self._adb_thread: threading.Thread | None = None
+        self._battery_wake = threading.Event()
+        self._mirror_restart = threading.Event()
+        self._window: webview.Window | None = None
+        self._tray_icon: pystray.Icon | None = None
+
+        # Load persisted config & clip metadata
+        self.cfg = load_config()
+        self.clip_meta = load_clip_meta()
+
+        # Core settings synced from cfg
+        self.volume = float(self.cfg.get("volume", 1.0))
+        self.pause_seconds = float(self.cfg.get("pause_seconds", 25.0))
+        self.lobby_stay_seconds = float(self.cfg.get("lobby_stay_seconds", 300.0))
+        self.wireless_target = str(self.cfg.get("wireless_target", "192.168.68.81:5555"))
+        self.package = str(self.cfg.get("package", GILLA_PACKAGE or "com.playgilla.gilla"))
+        self.audio_only = bool(self.cfg.get("audio_only", False))
+        self.record_enabled = bool(self.cfg.get("record_enabled", True))
+        self.record_input_device: str | int | None = self.cfg.get("record_input_device", "quest_output")
+
+        # Normalize any stale PyInstaller _MEI temp path for the bundled default audio.
+        cleaned_pl = []
+        changed_pl = False
+        for p in self.cfg.get("playlist", []):
+            pp = Path(p)
+            if "_MEI" in str(pp) and pp.name == DEFAULT_AUDIO.name:
+                if str(DEFAULT_AUDIO) not in cleaned_pl:
+                    cleaned_pl.append(str(DEFAULT_AUDIO))
+                changed_pl = True
+            else:
+                cleaned_pl.append(p)
+        if not cleaned_pl:
+            cleaned_pl = [str(DEFAULT_AUDIO)]
+            changed_pl = True
+        if changed_pl:
+            self.cfg["playlist"] = cleaned_pl
+            save_config(self.cfg)
+        self._sound_cache: dict[str, tuple[np.ndarray, int]] = {}
+        self._active_sound: pygame.mixer.Sound | None = None
         self._audio_path: Path = DEFAULT_AUDIO
         self._audio_duration: float = 23.93
-        self._sound: pygame.mixer.Sound | None = None
 
-        # Config
-        self.volume = 1.0
-        self.pause_seconds = float(DEFAULT_PAUSE_SECONDS)
-        self.lobby_stay_seconds = float(DEFAULT_RESTART_INTERVAL_SECONDS)  # Default 300s (5m)
-        self.wireless_target = "192.168.68.81:5555"
-        self.package = GILLA_PACKAGE or "com.playgilla.gilla"
-        self.audio_only = False
-
-        # Mirror state
+        # Mirror & OCR state
         self.mirror_enabled = True
-        self.mirror_mode = "left"  # "left" | "stereo"
+        self.mirror_mode = "left"
         self._mirror_lock = threading.Lock()
-        self._mirror_restart = threading.Event()
         self._mirror_frame: str | None = None
+        self._mirror_jpeg_bytes: bytes | None = None
         self._mirror_seq = 0
         self._mirror_fps = 0.0
         self._mirror_status = "waiting"
         self._mirror_serial: str | None = None
+        self.room_code: str = ""
+        self.room_players: int | None = None
 
-        # Auto lobby recording state (saved on PC)
-        self.record_enabled = True
-        self.record_input_device: str | int | None = "quest_output"  # Default: Quest internal audio via scrcpy
+        # Recording state
         self.recording_active = False
         self.recordings_count = 0
         self._rec_lock = threading.Lock()
@@ -177,14 +221,12 @@ class BotController:
         self._rec_h264_path: Path | None = None
         self._rec_audio_path: Path | None = None
         self._rec_out_path: Path | None = None
+        self._rec_room_code: str = ""
         self._rec_audio_stop = threading.Event()
         self._rec_audio_thread: threading.Thread | None = None
         self._rec_scrcpy_proc: subprocess.Popen | None = None
-        self._rec_start_time: float | None = None
-        self._input_devices = list_input_devices()
-        RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
 
-        # Live telemetry
+        # Telemetry
         self.running = False
         self.phase = "idle"
         self.serial: str | None = None
@@ -193,6 +235,7 @@ class BotController:
         self.mic_active = False
         self.battery: int | None = None
         self.weak_charger = False
+        self._last_batt_alert_level: int | None = None
         self.play_count = 0
         self.hop_count = 0
         self.audio_ring_label = "Next Play"
@@ -202,24 +245,36 @@ class BotController:
         self.stay_progress = 0.0
         self._manual_hop_requested = False
         self._lobby_deadline: float | None = None
-        self._logs: deque[dict] = deque(maxlen=250)
+        self._worker_thread: threading.Thread | None = None
+        self._adb_thread: threading.Thread | None = None
+        self._audio_cancel = threading.Event()
+        self._logs: deque[dict] = deque(maxlen=300)
 
-        pygame.mixer.init()
-        try:
-            if self._audio_path.is_file():
-                self._sound = pygame.mixer.Sound(str(self._audio_path))
-                self._audio_duration = float(self._sound.get_length())
-        except Exception as exc:
-            self.log(f"[Audio] Failed to preload audio: {exc}")
+        # Init audio engine
+        pygame.mixer.init(frequency=44100, size=-16, channels=2)
+        self._rebuild_active_sound()
+        self.get_recordings_dir().mkdir(parents=True, exist_ok=True)
 
-        # Start mirror & 60s battery threads so preview + battery work even before pressing Start!
-        self._battery_wake = threading.Event()
-        self._mirror_thread = threading.Thread(target=self._mirror_loop, daemon=True)
-        self._mirror_thread.start()
-        self._battery_thread = threading.Thread(target=self._battery_loop, daemon=True)
-        self._battery_thread.start()
+        # Hotkeys (#9)
+        self._hotkeys = GlobalHotkeyManager({
+            "toggle": self._hotkey_toggle,
+            "hop": self.restart_now,
+            "leave": self.leave_game,
+        })
+        if self.cfg.get("hotkeys_enabled", True):
+            self._hotkeys.start()
 
-        self.log("[System] Console initialized. Ready to broadcast.")
+        # Background threads
+        threading.Thread(target=self._mirror_loop, daemon=True).start()
+        threading.Thread(target=self._battery_loop, daemon=True).start()
+        threading.Thread(target=self._ocr_loop, daemon=True).start()
+        threading.Thread(target=self._schedule_loop, daemon=True).start()
+        threading.Thread(target=self._tray_loop, daemon=True).start()
+
+        self.log(f"[System] GILLA // Broadcast Console v{APP_VERSION} initialized.")
+
+    def set_window(self, window: webview.Window) -> None:
+        self._window = window
 
     def log(self, msg: str) -> None:
         with self._lock:
@@ -229,261 +284,474 @@ class BotController:
         with self._lock:
             self._logs.clear()
 
-    def update_config(self, cfg: dict) -> dict:
+    def _notify_discord(self, title: str, desc: str, color: int = 0x10F48B, file_path: Path | None = None) -> None:
+        url = str(self.cfg.get("discord_webhook_url", "")).strip()
+        if not url:
+            return
+        threading.Thread(
+            target=send_discord_webhook,
+            args=(url, title, desc, color, file_path),
+            daemon=True,
+        ).start()
+
+    # ------------------------------------------------------------------
+    # Config API
+    # ------------------------------------------------------------------
+
+    def get_config(self) -> dict:
         with self._lock:
-            if "volume" in cfg:
-                self.volume = max(0.0, min(1.0, float(cfg["volume"])))
-                if self._sound is not None:
-                    self._sound.set_volume(self.volume)
-            if "pause_seconds" in cfg:
-                self.pause_seconds = max(1.0, float(cfg["pause_seconds"]))
-            if "lobby_stay_seconds" in cfg:
-                new_stay = max(30.0, min(900.0, float(cfg["lobby_stay_seconds"])))
-                if new_stay != self.lobby_stay_seconds:
-                    self.lobby_stay_seconds = new_stay
-                    # Live-adjust active lobby deadline if currently inside a lobby.
-                    if self.in_lobby and self._lobby_deadline is not None:
-                        self._lobby_deadline = min(self._lobby_deadline, time.monotonic() + new_stay)
-            elif "restart_minutes" in cfg:
-                self.lobby_stay_seconds = max(30.0, float(cfg["restart_minutes"]) * 60.0)
-            if "wireless_target" in cfg:
-                self.wireless_target = str(cfg["wireless_target"]).strip()
-            if "package" in cfg:
-                self.package = str(cfg["package"]).strip() or "com.playgilla.gilla"
-            if "audio_only" in cfg:
-                self.audio_only = bool(cfg["audio_only"])
-            if "record_enabled" in cfg:
-                self.record_enabled = bool(cfg["record_enabled"])
-                if not self.record_enabled and self.recording_active:
-                    self._stop_lobby_recording()
-            if "record_input_device" in cfg:
-                val = cfg["record_input_device"]
-                if val == "quest_output":
-                    self.record_input_device = "quest_output"
-                elif val in (None, "", "none", -1, "-1"):
-                    self.record_input_device = None
+            return dict(self.cfg)
+
+    def update_config(self, updates: dict) -> dict:
+        rebuild_audio = False
+        with self._lock:
+            for k, v in updates.items():
+                if k == "volume":
+                    self.volume = max(0.0, min(1.0, float(v)))
+                    self.cfg["volume"] = self.volume
+                    if self._active_sound is not None:
+                        self._active_sound.set_volume(self.volume)
+                elif k == "pause_seconds":
+                    self.pause_seconds = max(1.0, float(v))
+                    self.cfg["pause_seconds"] = self.pause_seconds
+                elif k == "lobby_stay_seconds":
+                    new_stay = max(30.0, min(900.0, float(v)))
+                    if new_stay != self.lobby_stay_seconds:
+                        self.lobby_stay_seconds = new_stay
+                        if self.in_lobby and self._lobby_deadline is not None:
+                            self._lobby_deadline = min(self._lobby_deadline, time.monotonic() + new_stay)
+                    self.cfg["lobby_stay_seconds"] = new_stay
+                elif k == "wireless_target":
+                    self.wireless_target = str(v).strip()
+                    self.cfg["wireless_target"] = self.wireless_target
+                elif k == "package":
+                    self.package = str(v).strip() or "com.playgilla.gilla"
+                    self.cfg["package"] = self.package
+                elif k == "audio_only":
+                    self.audio_only = bool(v)
+                    self.cfg["audio_only"] = self.audio_only
+                elif k == "record_enabled":
+                    self.record_enabled = bool(v)
+                    self.cfg["record_enabled"] = self.record_enabled
+                    if not self.record_enabled and self.recording_active:
+                        threading.Thread(target=self._stop_lobby_recording, daemon=True).start()
+                elif k == "record_input_device":
+                    if v == "quest_output":
+                        self.record_input_device = "quest_output"
+                    elif v in (None, "", "none", -1, "-1"):
+                        self.record_input_device = None
+                    else:
+                        self.record_input_device = int(v)
+                    self.cfg["record_input_device"] = self.record_input_device
+                elif k in ("fx_pitch", "fx_speed", "fx_distortion", "fx_static", "fx_robot_hz"):
+                    self.cfg[k] = float(v)
+                    rebuild_audio = True
+                elif k == "hotkeys_enabled":
+                    self.cfg[k] = bool(v)
+                    if self.cfg[k]:
+                        self._hotkeys.start()
+                    else:
+                        self._hotkeys.stop()
                 else:
-                    self.record_input_device = int(val)
+                    self.cfg[k] = v
+            save_config(self.cfg)
+        if rebuild_audio:
+            threading.Thread(target=self._rebuild_active_sound, daemon=True).start()
         return {"ok": True}
 
-    def get_input_devices(self) -> list[dict]:
-        self._input_devices = list_input_devices()
-        return self._input_devices
+    # ------------------------------------------------------------------
+    # #1 Multi-Clip Playlist & #8 Audio FX DSP
+    # ------------------------------------------------------------------
+
+    def get_playlist(self) -> dict:
+        items = []
+        raw_list = list(self.cfg.get("playlist", []))
+        for idx, p in enumerate(raw_list):
+            pp = Path(p)
+            items.append({
+                "index": idx,
+                "path": p,
+                "name": pp.name,
+                "exists": pp.is_file(),
+            })
+        return {
+            "items": items,
+            "mode": self.cfg.get("playlist_mode", "sequential"),
+            "active_index": int(self.cfg.get("active_clip_index", 0)),
+        }
+
+    def add_playlist_clip_dialog(self) -> dict:
+        if not self._window:
+            return {"ok": False, "error": "Window unavailable."}
+        try:
+            paths = self._window.create_file_dialog(
+                webview.OPEN_DIALOG,
+                allow_multiple=True,
+                file_types=("Audio Files (*.wav;*.mp3;*.ogg;*.m4a)", "All files (*.*)"),
+            )
+            if not paths:
+                return {"ok": False, "cancelled": True}
+            added = []
+            pl = list(self.cfg.get("playlist", []))
+            for p in paths:
+                if p not in pl and Path(p).is_file():
+                    pl.append(p)
+                    added.append(Path(p).name)
+            self.cfg["playlist"] = pl
+            save_config(self.cfg)
+            if added:
+                self.log(f"[Audio] Added {len(added)} clip(s) to playlist: {', '.join(added)}")
+            return {"ok": True, "added": added, "playlist": self.get_playlist()}
+        except Exception as exc:
+            self.log(f"[Audio] File picker error: {exc}")
+            return {"ok": False, "error": str(exc)}
+
+    def add_playlist_path(self, path_str: str) -> dict:
+        p = Path(path_str.strip().strip('"'))
+        if not p.is_file():
+            return {"ok": False, "error": "File not found."}
+        pl = list(self.cfg.get("playlist", []))
+        if str(p) not in pl:
+            pl.append(str(p))
+            self.cfg["playlist"] = pl
+            save_config(self.cfg)
+            self.log(f"[Audio] Added clip: {p.name}")
+        return {"ok": True, "playlist": self.get_playlist()}
+
+    def remove_playlist_clip(self, index: int) -> dict:
+        pl = list(self.cfg.get("playlist", []))
+        if 0 <= index < len(pl):
+            removed = Path(pl.pop(index)).name
+            if not pl:
+                pl = [str(DEFAULT_AUDIO)]
+            self.cfg["playlist"] = pl
+            self.cfg["active_clip_index"] = min(int(self.cfg.get("active_clip_index", 0)), len(pl) - 1)
+            save_config(self.cfg)
+            self._rebuild_active_sound()
+            self.log(f"[Audio] Removed clip: {removed}")
+        return {"ok": True, "playlist": self.get_playlist()}
+
+    def select_playlist_clip(self, index: int) -> dict:
+        pl = list(self.cfg.get("playlist", []))
+        if 0 <= index < len(pl):
+            self.cfg["active_clip_index"] = index
+            save_config(self.cfg)
+            self._rebuild_active_sound()
+            self.log(f"[Audio] Active clip: {Path(pl[index]).name}")
+        return {"ok": True, "playlist": self.get_playlist()}
+
+    def set_playlist_mode(self, mode: str) -> dict:
+        if mode in ("sequential", "shuffle", "single"):
+            self.cfg["playlist_mode"] = mode
+            save_config(self.cfg)
+        return {"ok": True}
+
+    def reset_audio_fx(self) -> dict:
+        self.cfg["fx_pitch"] = 1.0
+        self.cfg["fx_speed"] = 1.0
+        self.cfg["fx_distortion"] = 0.0
+        self.cfg["fx_static"] = 0.0
+        self.cfg["fx_robot_hz"] = 0.0
+        save_config(self.cfg)
+        self._rebuild_active_sound()
+        self.log("[Audio] Voice FX reset to neutral.")
+        return {"ok": True, "config": self.get_config()}
+
+    def _advance_playlist(self) -> None:
+        pl = list(self.cfg.get("playlist", []))
+        if len(pl) <= 1:
+            return
+        mode = self.cfg.get("playlist_mode", "sequential")
+        cur = int(self.cfg.get("active_clip_index", 0))
+        if mode == "single":
+            return
+        if mode == "shuffle":
+            choices = [i for i in range(len(pl)) if i != cur]
+            nxt = random.choice(choices) if choices else 0
+        else:
+            nxt = (cur + 1) % len(pl)
+        self.cfg["active_clip_index"] = nxt
+        save_config(self.cfg)
+        self._rebuild_active_sound()
+
+    def _rebuild_active_sound(self) -> None:
+        pl = list(self.cfg.get("playlist", [])) or [str(DEFAULT_AUDIO)]
+        idx = max(0, min(int(self.cfg.get("active_clip_index", 0)), len(pl) - 1))
+        path = Path(pl[idx])
+        if not path.is_file():
+            path = DEFAULT_AUDIO
+        if not path.is_file():
+            return
+
+        try:
+            key = str(path.resolve())
+            if key not in self._sound_cache:
+                pcm, sr = decode_audio_to_pcm(path, find_ffmpeg())
+                self._sound_cache[key] = (pcm, sr)
+            base_pcm, sr = self._sound_cache[key]
+
+            fx_pcm, out_sr = apply_audio_fx(
+                base_pcm, sr,
+                pitch=float(self.cfg.get("fx_pitch", 1.0)),
+                speed=float(self.cfg.get("fx_speed", 1.0)),
+                distortion=float(self.cfg.get("fx_distortion", 0.0)),
+                static_level=float(self.cfg.get("fx_static", 0.0)),
+                robot_hz=float(self.cfg.get("fx_robot_hz", 0.0)),
+            )
+            wav_bytes = write_wav_bytes(fx_pcm, out_sr)
+            snd = pygame.mixer.Sound(file=io.BytesIO(wav_bytes))
+            snd.set_volume(self.volume)
+            with self._lock:
+                self._active_sound = snd
+                self._audio_path = path
+                self._audio_duration = float(snd.get_length())
+        except Exception as exc:
+            self.log(f"[Audio] FX/load error ({path.name}): {exc}")
+
+    # ------------------------------------------------------------------
+    # #2 Discord Webhook
+    # ------------------------------------------------------------------
+
+    def test_discord_webhook(self) -> dict:
+        url = str(self.cfg.get("discord_webhook_url", "")).strip()
+        ok, detail = send_discord_webhook(
+            url,
+            "GILLA // Broadcast Console Connected",
+            f"Webhook test from v{APP_VERSION} succeeded.\nQuest: `{self.serial or 'Disconnected'}`",
+            color=0x10F48B,
+        )
+        self.log(f"[Discord] Test webhook: {detail}")
+        return {"ok": ok, "detail": detail}
+
+    # ------------------------------------------------------------------
+    # #3 Clips Gallery & Player
+    # ------------------------------------------------------------------
+
+    def get_recordings_dir(self) -> Path:
+        custom = str(self.cfg.get("recordings_dir", "")).strip()
+        if custom:
+            try:
+                p = Path(custom).expanduser()
+                p.mkdir(parents=True, exist_ok=True)
+                return p
+            except Exception:
+                pass
+        DEFAULT_RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+        return DEFAULT_RECORDINGS_DIR
+
+    def choose_recordings_dir(self) -> dict:
+        if not self._window:
+            return {"ok": False, "error": "Window unavailable."}
+        try:
+            res = self._window.create_file_dialog(
+                webview.FOLDER_DIALOG,
+                directory=str(self.get_recordings_dir()),
+            )
+            if not res:
+                return {"ok": False, "cancelled": True}
+            chosen = str(res[0]).strip()
+            if chosen:
+                Path(chosen).mkdir(parents=True, exist_ok=True)
+                self.cfg["recordings_dir"] = chosen
+                save_config(self.cfg)
+                self.log(f"[Rec] Clips folder changed -> {chosen}")
+                return {"ok": True, "path": chosen}
+        except Exception as exc:
+            self.log(f"[Rec] Folder picker error: {exc}")
+            return {"ok": False, "error": str(exc)}
+        return {"ok": False}
+
+    def reset_recordings_dir(self) -> dict:
+        self.cfg["recordings_dir"] = ""
+        save_config(self.cfg)
+        p = self.get_recordings_dir()
+        self.log(f"[Rec] Clips folder reset -> {p}")
+        return {"ok": True, "path": str(p)}
+
+    def list_clips(self) -> dict:
+        rec_dir = self.get_recordings_dir()
+        clips = []
+        for p in sorted(rec_dir.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+            if p.name.startswith(".tmp_") or p.suffix.lower() not in (".mp4", ".wav", ".mka"):
+                continue
+            st = p.stat()
+            meta = self.clip_meta.get(p.name, {})
+            clips.append({
+                "name": p.name,
+                "size_mb": round(st.st_size / (1024 * 1024), 2),
+                "mtime": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)),
+                "starred": bool(meta.get("starred", False)),
+                "room_code": meta.get("room_code", ""),
+                "peak_db": meta.get("peak_db"),
+                "has_reaction": bool(meta.get("has_reaction", False)),
+            })
+        return {"path": str(rec_dir), "clips": clips}
+
+    def open_clip(self, name: str) -> dict:
+        p = self.get_recordings_dir() / Path(name).name
+        if p.is_file() and os.name == "nt":
+            os.startfile(str(p))
+            return {"ok": True}
+        return {"ok": False}
+
+    def toggle_clip_star(self, name: str) -> dict:
+        key = Path(name).name
+        meta = self.clip_meta.setdefault(key, {})
+        meta["starred"] = not bool(meta.get("starred", False))
+        save_clip_meta(self.clip_meta)
+        return {"ok": True, "starred": meta["starred"]}
+
+    def rename_clip(self, old_name: str, new_name: str) -> dict:
+        rec_dir = self.get_recordings_dir()
+        old_p = rec_dir / Path(old_name).name
+        clean_new = Path(new_name.strip()).name
+        if not clean_new:
+            return {"ok": False, "error": "Invalid name."}
+        if Path(clean_new).suffix == "":
+            clean_new += old_p.suffix
+        new_p = rec_dir / clean_new
+        if not old_p.is_file():
+            return {"ok": False, "error": "Clip not found."}
+        if new_p.exists():
+            return {"ok": False, "error": "A clip with that name already exists."}
+        old_p.rename(new_p)
+        if old_p.name in self.clip_meta:
+            self.clip_meta[new_p.name] = self.clip_meta.pop(old_p.name)
+            save_clip_meta(self.clip_meta)
+        self.log(f"[Rec] Renamed clip -> {new_p.name}")
+        return {"ok": True, "name": new_p.name}
+
+    def delete_clip(self, name: str) -> dict:
+        p = self.get_recordings_dir() / Path(name).name
+        if p.is_file():
+            p.unlink()
+            self.clip_meta.pop(p.name, None)
+            save_clip_meta(self.clip_meta)
+            self.log(f"[Rec] Deleted clip: {p.name}")
+            return {"ok": True}
+        return {"ok": False}
 
     def open_recordings_folder(self) -> dict:
-        RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+        rec_dir = self.get_recordings_dir()
         try:
             if os.name == "nt":
-                os.startfile(str(RECORDINGS_DIR))
+                os.startfile(str(rec_dir))
         except Exception as exc:
             self.log(f"[Rec] Could not open recordings folder: {exc}")
         return {"ok": True}
 
-    def _start_lobby_recording(self) -> None:
-        if not self.record_enabled:
-            return
-        with self._rec_lock:
-            if self.recording_active:
-                return
-            RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
-            ts = time.strftime("%Y-%m-%d_%H-%M-%S")
-            stem = f"lobby_{ts}_hop{self.hop_count}"
-            self._rec_h264_path = RECORDINGS_DIR / f".tmp_{stem}.h264"
-            self._rec_out_path = RECORDINGS_DIR / f"{stem}.mp4"
+    # ------------------------------------------------------------------
+    # #6 Device Profiles & Subnet Scanner
+    # ------------------------------------------------------------------
+
+    def scan_for_quests(self) -> dict:
+        self.log("[ADB] Scanning local Wi-Fi subnet for port 5555...")
+        found = scan_subnet_for_adb(5555)
+        if found:
+            self.log(f"[ADB] Found ADB device(s): {', '.join(found)}")
+        else:
+            self.log("[ADB] No devices with port 5555 open found on this subnet.")
+        return {"ok": True, "devices": found}
+
+    def save_device_profile(self, name: str, target: str, package: str) -> dict:
+        name = name.strip()
+        target = target.strip()
+        package = package.strip() or "com.playgilla.gilla"
+        if not name or not target:
+            return {"ok": False, "error": "Name and target are required."}
+        profiles = list(self.cfg.get("device_profiles", []))
+        profiles = [p for p in profiles if p.get("name", "").lower() != name.lower()]
+        profiles.append({"name": name, "target": target, "package": package})
+        self.cfg["device_profiles"] = profiles
+        save_config(self.cfg)
+        self.log(f"[ADB] Saved device profile: {name} ({target})")
+        return {"ok": True, "profiles": profiles}
+
+    def delete_device_profile(self, name: str) -> dict:
+        profiles = [p for p in self.cfg.get("device_profiles", []) if p.get("name") != name]
+        self.cfg["device_profiles"] = profiles
+        save_config(self.cfg)
+        return {"ok": True, "profiles": profiles}
+
+    # ------------------------------------------------------------------
+    # #9 System Tray & Hotkeys
+    # ------------------------------------------------------------------
+
+    def _hotkey_toggle(self) -> None:
+        if self.running:
+            self.stop()
+        else:
+            self.start()
+
+    def minimize_to_tray(self) -> dict:
+        if self._window:
+            self._window.hide()
+            self.log("[System] Minimized to tray. Hotkeys active (Ctrl+Shift+B/H/L).")
+        return {"ok": True}
+
+    def _show_window(self, icon=None, item=None) -> None:
+        if self._window:
+            self._window.show()
+
+    def _tray_quit(self, icon=None, item=None) -> None:
+        self.shutdown()
+        if self._window:
             try:
-                self._rec_h264_file = open(self._rec_h264_path, "wb")
-            except Exception as exc:
-                self.log(f"[Rec] Failed to open video file: {exc}")
-                return
-            self.recording_active = True
-            self._rec_start_time = time.monotonic()
-            self._rec_audio_stop.clear()
-            if self.mirror_enabled:
-                self._mirror_restart.set()
-
-            if self.record_input_device == "quest_output":
-                self._rec_audio_path = RECORDINGS_DIR / f".tmp_{stem}.mka"
-                started = self._start_scrcpy_audio(self._rec_audio_path)
-                if started:
-                    self.log(f"[Rec] Recording Quest video + internal VR audio -> {self._rec_out_path.name}")
-                else:
-                    self._rec_audio_path = None
-                    self.log(f"[Rec] Recording Quest video only (scrcpy audio unavailable) -> {self._rec_out_path.name}")
-            elif isinstance(self.record_input_device, int):
-                self._rec_audio_path = RECORDINGS_DIR / f".tmp_{stem}.wav"
-                self._rec_audio_thread = threading.Thread(
-                    target=self._record_response_audio_thread,
-                    args=(self.record_input_device, self._rec_audio_path),
-                    daemon=True,
-                )
-                self._rec_audio_thread.start()
-                self.log(f"[Rec] Recording Quest video + PC mic -> {self._rec_out_path.name}")
-            else:
-                self._rec_audio_path = None
-                self.log(f"[Rec] Recording Quest video only -> {self._rec_out_path.name}")
-
-    def _start_scrcpy_audio(self, out_mka: Path) -> bool:
-        scrcpy_path = find_scrcpy()
-        adb_path = find_adb()
-        serial = self.serial or self._mirror_serial
-        if not scrcpy_path or not serial:
-            return False
-        env = os.environ.copy()
-        if adb_path:
-            env["ADB"] = adb_path
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        try:
-            self._rec_scrcpy_proc = subprocess.Popen(
-                [
-                    scrcpy_path,
-                    "-s", serial,
-                    "--audio-source=output",
-                    "--audio-buffer=200",
-                    "--no-video",
-                    "--no-playback",
-                    f"--record={out_mka}",
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=env,
-                creationflags=creationflags,
-            )
-            return True
-        except Exception as exc:
-            self.log(f"[Rec] Failed to start scrcpy audio: {exc}")
-            self._rec_scrcpy_proc = None
-            return False
-
-    def _record_response_audio_thread(self, device_index: int, wav_path: Path) -> None:
-        try:
-            dev_info = sd.query_devices(device_index)
-            sr = int(round(dev_info["default_samplerate"]))
-            ch = int(min(2, max(1, dev_info["max_input_channels"])))
-            frames: list[np.ndarray] = []
-
-            def callback(indata, frame_count, time_info, status):
-                frames.append(indata.copy())
-
-            with sd.InputStream(samplerate=sr, device=device_index, channels=ch, dtype="int16", callback=callback):
-                while not self._rec_audio_stop.is_set() and not self._shutdown_event.is_set():
-                    self._rec_audio_stop.wait(0.2)
-
-            if frames:
-                audio = np.concatenate(frames, axis=0)
-                with wave.open(str(wav_path), "wb") as wf:
-                    wf.setnchannels(ch)
-                    wf.setsampwidth(2)
-                    wf.setframerate(sr)
-                    wf.writeframes(audio.tobytes())
-        except Exception as exc:
-            self.log(f"[Rec] Response audio capture error: {exc}")
-
-    def _stop_lobby_recording(self) -> None:
-        with self._rec_lock:
-            if not self.recording_active:
-                return
-            self.recording_active = False
-            self._rec_start_time = None
-            h264_file = self._rec_h264_file
-            self._rec_h264_file = None
-            h264_path = self._rec_h264_path
-            audio_path = self._rec_audio_path
-            out_path = self._rec_out_path
-            audio_thread = self._rec_audio_thread
-            self._rec_audio_thread = None
-            scrcpy_proc = self._rec_scrcpy_proc
-            self._rec_scrcpy_proc = None
-
-        self._rec_audio_stop.set()
-        if h264_file is not None:
-            try:
-                h264_file.flush()
-                h264_file.close()
+                self._window.destroy()
             except Exception:
                 pass
-        if scrcpy_proc is not None:
-            try:
-                scrcpy_proc.terminate()
-                scrcpy_proc.wait(timeout=3.0)
-            except Exception:
-                try:
-                    scrcpy_proc.kill()
-                except Exception:
-                    pass
-        if audio_thread is not None:
-            audio_thread.join(timeout=3.0)
+        if self._tray_icon:
+            self._tray_icon.stop()
 
-        if h264_path and out_path:
-            threading.Thread(
-                target=self._mux_recording_thread,
-                args=(h264_path, audio_path, out_path),
-                daemon=True,
-            ).start()
-
-    def _mux_recording_thread(self, h264_path: Path, audio_path: Path | None, out_path: Path) -> None:
-        ffmpeg_path = find_ffmpeg()
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    def _tray_loop(self) -> None:
         try:
-            has_video = h264_path.is_file() and h264_path.stat().st_size > 1024
-            has_audio = audio_path is not None and audio_path.is_file() and audio_path.stat().st_size > 256
+            menu = pystray.Menu(
+                pystray.MenuItem("Open Console", self._show_window, default=True),
+                pystray.MenuItem("Start / Stop Broadcast", lambda icon, item: self._hotkey_toggle()),
+                pystray.MenuItem("Hop Lobby", lambda icon, item: self.restart_now()),
+                pystray.MenuItem("Leave Game", lambda icon, item: self.leave_game()),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Quit", self._tray_quit),
+            )
+            self._tray_icon = pystray.Icon("gilla_bot", create_tray_image(), "GILLA // Bot", menu)
+            self._tray_icon.run()
+        except Exception:
+            pass
 
-            if not ffmpeg_path or (not has_video and not has_audio):
-                if has_audio and audio_path is not None:
-                    fallback = out_path.with_suffix(audio_path.suffix)
-                    audio_path.replace(fallback)
-                    self.recordings_count += 1
-                    self.log(f"[Rec] Saved response audio only: {fallback.name}")
-                else:
-                    self.log("[Rec] Recording skipped (empty capture).")
-                return
+    # ------------------------------------------------------------------
+    # #10 Auto-Update & SHA-256 Integrity Check
+    # ------------------------------------------------------------------
 
-            if has_video and has_audio and audio_path is not None:
-                cmd = [
-                    ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error",
-                    "-f", "h264", "-i", str(h264_path),
-                    "-i", str(audio_path),
-                    "-vf", "crop=iw/2:ih:0:0",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
-                    "-c:a", "aac", "-b:a", "128k",
-                    "-shortest",
-                    "-movflags", "+faststart",
-                    str(out_path),
-                ]
-            elif has_video:
-                cmd = [
-                    ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error",
-                    "-f", "h264", "-i", str(h264_path),
-                    "-vf", "crop=iw/2:ih:0:0",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
-                    "-movflags", "+faststart",
-                    str(out_path),
-                ]
+    def check_updates(self) -> dict:
+        res = check_for_updates()
+        if res.get("ok"):
+            if res.get("update_available"):
+                self.log(f"[Update] New version available: v{res['latest']} (current v{res['current']})")
             else:
-                fallback = out_path.with_suffix(audio_path.suffix)
-                audio_path.replace(fallback)
-                self.recordings_count += 1
-                self.log(f"[Rec] Saved response audio: {fallback.name}")
-                return
+                self.log(f"[Update] Up to date (v{res['current']}).")
+        else:
+            self.log(f"[Update] Check failed: {res.get('error')}")
+        return res
 
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120, creationflags=creationflags)
-            if res.returncode == 0 and out_path.is_file():
-                self.recordings_count += 1
-                size_mb = out_path.stat().st_size / (1024 * 1024)
-                self.log(f"[Rec] Saved lobby clip: {out_path.name} ({size_mb:.1f} MB)")
-            else:
-                self.log(f"[Rec] Mux failed: {(res.stderr or '').strip()[:160]}")
-        except Exception as exc:
-            self.log(f"[Rec] Save error: {exc}")
-        finally:
-            for tmp in (h264_path, audio_path):
-                if tmp is not None and tmp.is_file():
-                    try:
-                        tmp.unlink()
-                    except Exception:
-                        pass
+    def check_integrity(self) -> dict:
+        prov = BASE_DIR / "PROVENANCE.md"
+        res = verify_self_integrity(prov if prov.is_file() else None)
+        if res.get("verified") is True:
+            self.log(f"[Integrity] SHA-256 VERIFIED ({res['source']}): {res['actual_sha256'][:16]}...")
+        elif res.get("verified") is False:
+            self.log("[Integrity] WARNING: SHA-256 mismatch vs PROVENANCE.md!")
+        else:
+            self.log(f"[Integrity] Computed SHA-256: {res['actual_sha256'][:16]}... (no baseline match)")
+        return res
+
+    # ------------------------------------------------------------------
+    # ADB Connect, Battery, Mirror & OCR
+    # ------------------------------------------------------------------
+
+    def get_input_devices(self) -> list[dict]:
+        return list_input_devices()
 
     def connect_vr(self) -> dict:
-        """Actively try to connect to the Quest (Wireless ADB + USB) and refresh battery."""
         threading.Thread(target=self._connect_vr_thread, daemon=True).start()
         return {"ok": True}
 
@@ -520,7 +788,6 @@ class BotController:
         self._battery_wake.set()
 
     def _battery_loop(self) -> None:
-        """Refresh Quest battery status every 60 seconds, even when broadcast is stopped."""
         adb_path = find_adb()
         if not adb_path:
             return
@@ -538,10 +805,55 @@ class BotController:
                         self.weak_charger = weak
                         if level <= 20:
                             self.log(f"[Battery] WARNING: Quest battery low ({level}%).")
+                            if (
+                                self.cfg.get("discord_notify_battery", True)
+                                and (self._last_batt_alert_level is None or level <= self._last_batt_alert_level - 5)
+                            ):
+                                self._last_batt_alert_level = level
+                                self._notify_discord(
+                                    "Low Quest Battery",
+                                    f"Quest battery is at **{level}%**{' (Weak Charger)' if weak else ''}.",
+                                    color=0xFF453A,
+                                )
             except Exception:
                 pass
             self._battery_wake.wait(60.0)
             self._battery_wake.clear()
+
+    def _ocr_loop(self) -> None:
+        """#7 Periodically read room code & player count from GillaOS monitor."""
+        while not self._shutdown_event.is_set():
+            self._shutdown_event.wait(8.0)
+            if not self.cfg.get("ocr_enabled", True) or not self.in_lobby:
+                continue
+            with self._mirror_lock:
+                jpg = self._mirror_jpeg_bytes
+            if not jpg:
+                continue
+            info = extract_room_info_from_jpeg(jpg)
+            if info.get("room_code"):
+                if info["room_code"] != self.room_code:
+                    self.room_code = info["room_code"]
+                    self.log(f"[OCR] Room detected: {self.room_code}")
+            if info.get("players") is not None:
+                self.room_players = info["players"]
+
+    def _schedule_loop(self) -> None:
+        """#5 Auto start/stop based on configured local time window."""
+        while not self._shutdown_event.is_set():
+            self._shutdown_event.wait(15.0)
+            if not self.cfg.get("schedule_enabled", False):
+                continue
+            inside = is_within_schedule(
+                str(self.cfg.get("schedule_start", "15:00")),
+                str(self.cfg.get("schedule_end", "21:00")),
+            )
+            if inside and not self.running:
+                self.log("[Schedule] Entering active window — starting broadcast.")
+                self.start()
+            elif not inside and self.running:
+                self.log("[Schedule] Outside active window — stopping broadcast.")
+                self.stop()
 
     def set_mirror_options(self, enabled: bool, mode: str = "left") -> dict:
         new_enabled = bool(enabled)
@@ -571,7 +883,6 @@ class BotController:
             return payload
 
     def _mirror_loop(self) -> None:
-        """Stream Quest 2 display via hardware H.264 screenrecord piped into ffmpeg MJPEG."""
         adb_path = find_adb()
         ffmpeg_path = find_ffmpeg()
         if not adb_path:
@@ -613,16 +924,14 @@ class BotController:
                 continue
 
             self._mirror_restart.clear()
-            mode = self.mirror_mode
             vf = (
                 "fps=15,crop=iw/2:ih:0:0,scale=640:-2"
-                if mode == "left"
+                if self.mirror_mode == "left"
                 else "fps=15,scale=820:-2"
             )
 
             adb_proc: subprocess.Popen | None = None
             ff_proc: subprocess.Popen | None = None
-            tee_thread: threading.Thread | None = None
             try:
                 adb_proc = subprocess.Popen(
                     [
@@ -653,7 +962,6 @@ class BotController:
                     creationflags=creationflags,
                 )
 
-                # Tee raw H.264 bytes into both ffmpeg (for live preview) and active lobby recording file.
                 def tee_h264() -> None:
                     try:
                         while not self._shutdown_event.is_set() and not self._mirror_restart.is_set():
@@ -681,8 +989,7 @@ class BotController:
                             except Exception:
                                 pass
 
-                tee_thread = threading.Thread(target=tee_h264, daemon=True)
-                tee_thread.start()
+                threading.Thread(target=tee_h264, daemon=True).start()
 
                 buf = bytearray()
                 frame_times: deque[float] = deque(maxlen=20)
@@ -706,14 +1013,11 @@ class BotController:
                     if latest_jpeg is not None:
                         now_f = time.monotonic()
                         frame_times.append(now_f)
-                        fps = 0.0
-                        if len(frame_times) >= 2:
-                            span = frame_times[-1] - frame_times[0]
-                            if span > 0:
-                                fps = (len(frame_times) - 1) / span
+                        fps = (len(frame_times) - 1) / (frame_times[-1] - frame_times[0]) if len(frame_times) >= 2 and frame_times[-1] > frame_times[0] else 0.0
                         b64 = base64.b64encode(latest_jpeg).decode("ascii")
                         with self._mirror_lock:
                             self._mirror_frame = f"data:image/jpeg;base64,{b64}"
+                            self._mirror_jpeg_bytes = latest_jpeg
                             self._mirror_seq += 1
                             self._mirror_fps = fps
                             self._mirror_status = "live"
@@ -732,6 +1036,256 @@ class BotController:
 
             if not self._shutdown_event.is_set() and not self._mirror_restart.is_set():
                 self._shutdown_event.wait(0.35)
+
+    # ------------------------------------------------------------------
+    # Auto Lobby Recording (#4 Silence/Reaction + #2 Webhook Upload)
+    # ------------------------------------------------------------------
+
+    def _start_lobby_recording(self) -> None:
+        if not self.record_enabled:
+            return
+        with self._rec_lock:
+            if self.recording_active:
+                return
+            rec_dir = self.get_recordings_dir()
+            ts = time.strftime("%Y-%m-%d_%H-%M-%S")
+            room_tag = f"_{self.room_code}" if self.room_code else ""
+            stem = f"lobby_{ts}_hop{self.hop_count}{room_tag}"
+            self._rec_h264_path = rec_dir / f".tmp_{stem}.h264"
+            self._rec_out_path = rec_dir / f"{stem}.mp4"
+            self._rec_room_code = self.room_code
+            try:
+                self._rec_h264_file = open(self._rec_h264_path, "wb")
+            except Exception as exc:
+                self.log(f"[Rec] Failed to open video file: {exc}")
+                return
+            self.recording_active = True
+            self._rec_audio_stop.clear()
+            if self.mirror_enabled:
+                self._mirror_restart.set()
+
+            if self.record_input_device == "quest_output":
+                self._rec_audio_path = rec_dir / f".tmp_{stem}.mka"
+                if self._start_scrcpy_audio(self._rec_audio_path):
+                    self.log(f"[Rec] Recording Quest video + internal VR audio -> {self._rec_out_path.name}")
+                else:
+                    self._rec_audio_path = None
+                    self.log(f"[Rec] Recording video only (scrcpy unavailable) -> {self._rec_out_path.name}")
+            elif isinstance(self.record_input_device, int):
+                self._rec_audio_path = rec_dir / f".tmp_{stem}.wav"
+                self._rec_audio_thread = threading.Thread(
+                    target=self._record_response_audio_thread,
+                    args=(self.record_input_device, self._rec_audio_path),
+                    daemon=True,
+                )
+                self._rec_audio_thread.start()
+                self.log(f"[Rec] Recording video + PC mic -> {self._rec_out_path.name}")
+            else:
+                self._rec_audio_path = None
+                self.log(f"[Rec] Recording video only -> {self._rec_out_path.name}")
+
+    def _start_scrcpy_audio(self, out_mka: Path) -> bool:
+        scrcpy_path = find_scrcpy()
+        adb_path = find_adb()
+        serial = self.serial or self._mirror_serial
+        if not scrcpy_path or not serial:
+            return False
+        env = os.environ.copy()
+        if adb_path:
+            env["ADB"] = adb_path
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if os.name == "nt":
+            creationflags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        try:
+            self._rec_scrcpy_proc = subprocess.Popen(
+                [
+                    scrcpy_path, "-s", serial,
+                    "--audio-source=output",
+                    "--audio-buffer=200",
+                    "--no-video", "--no-playback",
+                    f"--record={out_mka}",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+                creationflags=creationflags,
+            )
+            return True
+        except Exception as exc:
+            self.log(f"[Rec] Failed to start scrcpy audio: {exc}")
+            self._rec_scrcpy_proc = None
+            return False
+
+    def _record_response_audio_thread(self, device_index: int, wav_path: Path) -> None:
+        try:
+            dev_info = sd.query_devices(device_index)
+            sr = int(round(dev_info["default_samplerate"]))
+            ch = int(min(2, max(1, dev_info["max_input_channels"])))
+            frames: list[np.ndarray] = []
+
+            def callback(indata, frame_count, time_info, status):
+                frames.append(indata.copy())
+
+            with sd.InputStream(samplerate=sr, device=device_index, channels=ch, dtype="int16", callback=callback):
+                while not self._rec_audio_stop.is_set() and not self._shutdown_event.is_set():
+                    self._rec_audio_stop.wait(0.2)
+
+            if frames:
+                audio = np.concatenate(frames, axis=0)
+                with wave.open(str(wav_path), "wb") as wf:
+                    wf.setnchannels(ch)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr)
+                    wf.writeframes(audio.tobytes())
+        except Exception as exc:
+            self.log(f"[Rec] Response audio error: {exc}")
+
+    def _stop_lobby_recording(self) -> None:
+        with self._rec_lock:
+            if not self.recording_active:
+                return
+            self.recording_active = False
+            h264_file = self._rec_h264_file
+            self._rec_h264_file = None
+            h264_path = self._rec_h264_path
+            audio_path = self._rec_audio_path
+            out_path = self._rec_out_path
+            room_code = self._rec_room_code or self.room_code
+            audio_thread = self._rec_audio_thread
+            self._rec_audio_thread = None
+            scrcpy_proc = self._rec_scrcpy_proc
+            self._rec_scrcpy_proc = None
+
+        self._rec_audio_stop.set()
+        if h264_file is not None:
+            try:
+                h264_file.flush()
+                h264_file.close()
+            except Exception:
+                pass
+        if scrcpy_proc is not None:
+            try:
+                if os.name == "nt":
+                    os.kill(scrcpy_proc.pid, signal.CTRL_BREAK_EVENT)
+                else:
+                    scrcpy_proc.terminate()
+                scrcpy_proc.wait(timeout=3.5)
+            except Exception:
+                try:
+                    scrcpy_proc.kill()
+                except Exception:
+                    pass
+            try:
+                if scrcpy_proc.stderr is not None:
+                    err_txt = scrcpy_proc.stderr.read().strip()
+                    if err_txt and ("ERROR" in err_txt or "WARN" in err_txt):
+                        self.log(f"[Rec] scrcpy: {err_txt.splitlines()[-1][:160]}")
+            except Exception:
+                pass
+        if audio_thread is not None:
+            audio_thread.join(timeout=3.0)
+
+        if h264_path and out_path:
+            threading.Thread(
+                target=self._mux_recording_thread,
+                args=(h264_path, audio_path, out_path, room_code),
+                daemon=True,
+            ).start()
+
+    def _mux_recording_thread(
+        self, h264_path: Path, audio_path: Path | None, out_path: Path, room_code: str
+    ) -> None:
+        ffmpeg_path = find_ffmpeg()
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            has_video = h264_path.is_file() and h264_path.stat().st_size > 1024
+            has_audio = audio_path is not None and audio_path.is_file() and audio_path.stat().st_size > 256
+
+            # #4 Analyze audio levels for reaction detection / silence skip
+            levels = {"peak_db": -99.0, "mean_db": -99.0, "has_reaction": False}
+            if has_audio and audio_path is not None:
+                levels = analyze_audio_levels(audio_path, ffmpeg_path)
+                thresh = float(self.cfg.get("silence_threshold_db", -36.0))
+                if self.cfg.get("skip_silent_clips", False) and levels["peak_db"] < thresh:
+                    self.log(f"[Rec] Skipped silent lobby clip (peak {levels['peak_db']} dB < {thresh} dB).")
+                    return
+
+            if not ffmpeg_path or (not has_video and not has_audio):
+                if has_audio and audio_path is not None:
+                    fallback = out_path.with_suffix(audio_path.suffix)
+                    audio_path.replace(fallback)
+                    self.recordings_count += 1
+                    self.log(f"[Rec] Saved response audio: {fallback.name}")
+                else:
+                    self.log("[Rec] Recording skipped (empty capture).")
+                return
+
+            if has_video and has_audio and audio_path is not None:
+                cmd = [
+                    ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "h264", "-i", str(h264_path),
+                    "-i", str(audio_path),
+                    "-vf", "crop=iw/2:ih:0:0",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+                    "-c:a", "aac", "-b:a", "128k",
+                    "-shortest", "-movflags", "+faststart",
+                    str(out_path),
+                ]
+            elif has_video:
+                cmd = [
+                    ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "h264", "-i", str(h264_path),
+                    "-vf", "crop=iw/2:ih:0:0",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+                    "-movflags", "+faststart",
+                    str(out_path),
+                ]
+            else:
+                fallback = out_path.with_suffix(audio_path.suffix)
+                audio_path.replace(fallback)
+                self.recordings_count += 1
+                self.log(f"[Rec] Saved response audio: {fallback.name}")
+                return
+
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120, creationflags=creationflags)
+            if res.returncode == 0 and out_path.is_file():
+                self.recordings_count += 1
+                size_mb = out_path.stat().st_size / (1024 * 1024)
+                self.clip_meta[out_path.name] = {
+                    "starred": bool(levels["has_reaction"]),
+                    "room_code": room_code,
+                    "peak_db": levels["peak_db"],
+                    "has_reaction": levels["has_reaction"],
+                }
+                save_clip_meta(self.clip_meta)
+                tag = " · REACTION" if levels["has_reaction"] else ""
+                self.log(f"[Rec] Saved clip: {out_path.name} ({size_mb:.1f} MB, peak {levels['peak_db']} dB{tag})")
+
+                if self.cfg.get("discord_notify_clips", True):
+                    upload_file = out_path if self.cfg.get("discord_upload_clips", False) else None
+                    self._notify_discord(
+                        "Lobby Clip Saved" + (" (Loud Reaction!)" if levels["has_reaction"] else ""),
+                        f"**File:** `{out_path.name}`\n**Size:** {size_mb:.1f} MB · **Peak:** {levels['peak_db']} dB"
+                        + (f"\n**Room:** `{room_code}`" if room_code else ""),
+                        color=0xFF453A if levels["has_reaction"] else 0x10F48B,
+                        file_path=upload_file,
+                    )
+            else:
+                self.log(f"[Rec] Mux failed: {(res.stderr or '').strip()[:160]}")
+        except Exception as exc:
+            self.log(f"[Rec] Save error: {exc}")
+        finally:
+            for tmp in (h264_path, audio_path):
+                if tmp is not None and tmp.is_file():
+                    try:
+                        tmp.unlink()
+                    except Exception:
+                        pass
+
+    # ------------------------------------------------------------------
+    # Broadcast Control Loop
+    # ------------------------------------------------------------------
 
     def start(self) -> dict:
         if self.running:
@@ -774,17 +1328,38 @@ class BotController:
         self.log("[System] Broadcast stopped.")
         return {"ok": True}
 
+    def stop_all_audio(self) -> dict:
+        """Immediately silence all playing audio without stopping ADB or leaving the lobby."""
+        self._audio_cancel.set()
+        try:
+            pygame.mixer.stop()
+        except Exception:
+            pass
+        if not self.running:
+            self.phase = "idle"
+            self.audio_ring_label = "Next Play"
+            self.audio_ring_text = "--s"
+            self.audio_ring_progress = 0.0
+        self.log("[Audio] All audio stopped.")
+        return {"ok": True}
+
     def play_once(self) -> dict:
-        if self._sound is None:
+        if self._active_sound is None:
+            self._rebuild_active_sound()
+        if self._active_sound is None:
             self.log(f"[Audio] ERROR: Missing audio file {self._audio_path}")
             return {"ok": False}
+        self._audio_cancel.clear()
         threading.Thread(target=self._play_test_thread, daemon=True).start()
         return {"ok": True}
 
     def _play_test_thread(self) -> None:
-        self._sound.set_volume(self.volume)
-        self.log(f"[Audio] Test play started ({self._audio_duration:.1f}s).")
-        ch = self._sound.play()
+        snd = self._active_sound
+        if snd is None:
+            return
+        snd.set_volume(self.volume)
+        self.log(f"[Audio] Test play: {self._audio_path.name} ({self._audio_duration:.1f}s).")
+        ch = snd.play()
         prev_phase = self.phase
         if not self.running:
             self.phase = "playing"
@@ -814,7 +1389,6 @@ class BotController:
         return {"ok": True}
 
     def leave_game(self) -> dict:
-        """Stop broadcasting (so it won't relaunch) and force-stop GILLA on the Quest."""
         if self.running:
             self.stop()
         adb_path = find_adb()
@@ -836,6 +1410,8 @@ class BotController:
         self.in_lobby = False
         self.udp_count = 0
         self.mic_active = False
+        self.room_code = ""
+        self.room_players = None
         self._lobby_deadline = None
         self.stay_remaining = None
         self.stay_progress = 0.0
@@ -859,7 +1435,6 @@ class BotController:
 
         last_serial: str | None = None
         last_in_lobby: bool | None = None
-        ensured_open = False
         next_keepawake = 0.0
         next_poll = 0.0
         self._lobby_deadline = None
@@ -881,7 +1456,6 @@ class BotController:
                 self.mic_active = False
                 self.stay_remaining = None
                 self.stay_progress = 0.0
-                ensured_open = False
                 if last_serial is not None:
                     self.log("[ADB] Quest disconnected. Waiting...")
                     last_serial = None
@@ -894,7 +1468,6 @@ class BotController:
                 self.serial = serial
                 last_serial = serial
                 last_in_lobby = None
-                ensured_open = False
                 self._lobby_deadline = None
                 next_keepawake = 0.0
                 next_poll = 0.0
@@ -910,13 +1483,6 @@ class BotController:
                     run_adb(adb_path, "-s", serial, "shell", "svc", "power", "stayon", "true")
                     run_adb(adb_path, "-s", serial, "shell", "am", "broadcast", "-a", "com.oculus.vrpowermanager.prox_close")
                     run_adb(adb_path, "-s", serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
-                    level, weak = get_battery_info(adb_path, serial)
-                    self.battery = level
-                    self.weak_charger = weak
-                    if level is not None and level <= 20:
-                        self.log(f"[Battery] WARNING: Quest battery low ({level}%).")
-                    elif weak and level is not None:
-                        self.log(f"[Battery] Notice: Quest at {level}% (Weak Charger).")
                 except Exception as exc:
                     self.log(f"[ADB] Keep-awake error: {exc}")
                 next_keepawake = time.monotonic() + DEFAULT_KEEPAWAKE_INTERVAL_SECONDS
@@ -930,7 +1496,6 @@ class BotController:
 
             if pkg and now >= next_poll:
                 try:
-                    # Always confirm we are actually inside GILLA before checking for a lobby.
                     if not is_app_focused(adb_path, serial, pkg):
                         if self.in_lobby or last_in_lobby is not False:
                             self.log(f"[ADB] Not in {pkg} — opening/focusing it first...")
@@ -940,6 +1505,8 @@ class BotController:
                         self.mic_active = False
                         self.stay_remaining = None
                         self.stay_progress = 0.0
+                        if self.recording_active:
+                            self._stop_lobby_recording()
                         last_in_lobby = False
                         run_adb(adb_path, "-s", serial, "shell", "am", "broadcast", "-a", "com.oculus.vrpowermanager.prox_close")
                         launch_gilla(adb_path, serial, pkg)
@@ -965,8 +1532,16 @@ class BotController:
                                 f"Staying {int(round(self.lobby_stay_seconds))}s before hopping."
                             )
                             self._start_lobby_recording()
+                            if self.cfg.get("discord_notify_lobby", True):
+                                self._notify_discord(
+                                    "Entered GILLA Lobby",
+                                    f"Hop #{self.hop_count} · Stay duration: **{int(round(self.lobby_stay_seconds))}s**",
+                                    color=0x10F48B,
+                                )
                         else:
                             self._lobby_deadline = None
+                            self.room_code = ""
+                            self.room_players = None
                             if self.recording_active:
                                 self._stop_lobby_recording()
                             self.log(f"[Lobby] Waiting for lobby (udp={self.udp_count}, mic={'on' if self.mic_active else 'off'})...")
@@ -976,7 +1551,6 @@ class BotController:
                     self.log(f"[Lobby] Poll error: {exc}")
                 next_poll = time.monotonic() + 2.0
 
-            # Update lobby stay countdown only while in a lobby.
             if self._lobby_deadline is not None and self.in_lobby:
                 rem = max(0.0, self._lobby_deadline - time.monotonic())
                 self.stay_remaining = rem
@@ -994,6 +1568,14 @@ class BotController:
                 if self.recording_active:
                     self._stop_lobby_recording()
                 self.hop_count += 1
+
+                # #5 Max-lobbies auto-stop check
+                max_l = int(self.cfg.get("max_lobbies", 0))
+                if max_l > 0 and self.hop_count >= max_l:
+                    self.log(f"[Schedule] Reached max lobbies ({max_l}). Stopping broadcast.")
+                    self.stop()
+                    break
+
                 self.phase = "restarting"
                 last_in_lobby = False
                 self.log(f"[Lobby] Hop #{self.hop_count}: restarting {pkg} to join a fresh lobby...")
@@ -1007,11 +1589,6 @@ class BotController:
             self._stop_event.wait(0.5)
 
     def _audio_loop(self) -> None:
-        if self._sound is None:
-            self.log(f"[Audio] ERROR: Audio file not found: {self._audio_path}")
-            self.stop()
-            return
-
         while not self._stop_event.is_set():
             allowed = self.audio_only or self.in_lobby
             if not allowed:
@@ -1023,14 +1600,22 @@ class BotController:
                 self._stop_event.wait(0.25)
                 continue
 
+            snd = self._active_sound
+            if snd is None:
+                self._rebuild_active_sound()
+                snd = self._active_sound
+                if snd is None:
+                    self._stop_event.wait(1.0)
+                    continue
+
             self.play_count += 1
             self.phase = "playing"
-            self._sound.set_volume(self.volume)
-            self.log(f"[Audio] Play #{self.play_count} started ({self._audio_duration:.1f}s).")
-            ch = self._sound.play()
+            snd.set_volume(self.volume)
+            self.log(f"[Audio] Play #{self.play_count}: {self._audio_path.name} ({self._audio_duration:.1f}s).")
+            ch = snd.play()
             start_t = time.monotonic()
 
-            while ch is not None and ch.get_busy() and not self._stop_event.is_set():
+            while ch is not None and ch.get_busy() and not self._stop_event.is_set() and not self._audio_cancel.is_set():
                 if not (self.audio_only or self.in_lobby):
                     ch.stop()
                     self.log(f"[Audio] Play #{self.play_count} interrupted (hopping lobby).")
@@ -1041,12 +1626,18 @@ class BotController:
                 self.audio_ring_progress = min(1.0, elapsed / max(0.1, self._audio_duration))
                 self._stop_event.wait(0.1)
 
+            if self._audio_cancel.is_set():
+                self._audio_cancel.clear()
+                if ch is not None:
+                    ch.stop()
+
             if self._stop_event.is_set():
                 break
             if not (self.audio_only or self.in_lobby):
                 continue
 
             self.log(f"[Audio] Play #{self.play_count} finished.")
+            self._advance_playlist()
             self.phase = "pause"
             pause_total = self.pause_seconds
             deadline = time.monotonic() + pause_total
@@ -1063,13 +1654,13 @@ class BotController:
 
     def get_state(self) -> dict:
         if not self.running:
-            eyebrow, headline = "System Ready", "Standing By"
-            subtext = "Connect your Meta Quest 2 via USB or Wireless ADB, then press Start to auto-launch GILLA, broadcast in lobbies, and hop automatically."
+            eyebrow, headline = f"System Ready · v{APP_VERSION}", "Standing By"
+            subtext = "Connect your Meta Quest 2 via USB or Wireless ADB, then press Start to auto-launch GILLA, broadcast in lobbies, and record reactions."
             mode_label = "AUDIO ONLY" if self.audio_only else "STANDBY"
         elif self.phase == "playing":
             eyebrow = "On Air · Transmitting"
             headline = "Broadcasting Warning"
-            subtext = f"Playing {self._audio_path.name} (Play #{self.play_count}) at {int(round(self.volume * 100))}% output gain."
+            subtext = f"Playing {self._audio_path.name} (Play #{self.play_count}) at {int(round(self.volume * 100))}% gain."
             mode_label = "LIVE"
         elif self.phase == "pause":
             eyebrow = "Lobby Active · Armed"
@@ -1091,6 +1682,7 @@ class BotController:
             logs_copy = list(self._logs)
 
         return {
+            "version": APP_VERSION,
             "running": self.running,
             "phase": self.phase,
             "mode_label": mode_label,
@@ -1101,6 +1693,8 @@ class BotController:
             "audio_duration": self._audio_duration,
             "serial": self.serial or self._mirror_serial,
             "in_lobby": self.in_lobby,
+            "room_code": self.room_code,
+            "room_players": self.room_players,
             "udp_count": self.udp_count,
             "mic_active": self.mic_active,
             "battery": self.battery,
@@ -1124,6 +1718,12 @@ class BotController:
         self._stop_event.set()
         self._shutdown_event.set()
         self._battery_wake.set()
+        self._hotkeys.stop()
+        if self._tray_icon:
+            try:
+                self._tray_icon.stop()
+            except Exception:
+                pass
         try:
             pygame.mixer.stop()
             pygame.mixer.quit()
@@ -1134,14 +1734,15 @@ class BotController:
 def main() -> None:
     controller = BotController()
     window = webview.create_window(
-        title="GILLA // Broadcast Console",
+        title="GILLA // Broadcast Console v3.0",
         url=str(UI_HTML),
         js_api=controller,
-        width=1320,
-        height=820,
-        min_size=(1060, 680),
+        width=1360,
+        height=840,
+        min_size=(1080, 700),
         background_color="#060709",
     )
+    controller.set_window(window)
     window.events.closed += controller.shutdown
     webview.start(debug=False)
 

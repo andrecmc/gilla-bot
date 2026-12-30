@@ -1,28 +1,28 @@
 <!DOCTYPE html>
 <!--
-  GILLA // Broadcast Console — UI
+  GILLA // Broadcast Console — UI (v3.0)
   Copyright (c) 2026 andrecmc. All Rights Reserved.
   Canonical Repository: https://github.com/andrecmc/gilla-bot
   License: Proprietary (see LICENSE)
-  Project ID: GILLA-BOT-ACMC-2026-V2.1
+  Project ID: GILLA-BOT-ACMC-2026-V3.0
 -->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="author" content="andrecmc" />
   <meta name="copyright" content="Copyright (c) 2026 andrecmc. All Rights Reserved." />
-  <meta name="gilla-project-id" content="GILLA-BOT-ACMC-2026-V2.1" />
-  <meta name="gilla-canonical-repo" content="https://github.com/andrecmc/gilla-bot" />
+  <meta name="gilla-project-id" content="GILLA-BOT-ACMC-2026-V3.0" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GILLA // Broadcast Console</title>
+  <title>GILLA // Broadcast Console v3.0</title>
   <style>
     :root {
       --bg: #060709;
       --surface: rgba(255, 255, 255, 0.032);
+      --surface-2: rgba(255, 255, 255, 0.05);
       --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.14);
+      --border-strong: rgba(255, 255, 255, 0.15);
       --text: #F5F6F8;
-      --text-dim: #9298A5;
+      --text-dim: #949BA8;
       --text-mute: #5D6472;
       --accent: #10F48B;
       --accent-glow: rgba(16, 244, 139, 0.22);
@@ -30,12 +30,13 @@
       --amber-glow: rgba(245, 166, 35, 0.22);
       --danger: #FF453A;
       --danger-glow: rgba(255, 69, 58, 0.28);
+      --blue: #58A6FF;
       --idle: #6E7687;
       --idle-glow: rgba(110, 118, 135, 0.16);
       --state-color: var(--idle);
       --state-glow: var(--idle-glow);
       --radius-lg: 18px;
-      --radius-md: 14px;
+      --radius-md: 13px;
       --font-sans: "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
       --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
     }
@@ -47,347 +48,262 @@
     body[data-state="restarting"] { --state-color: var(--amber); --state-glow: var(--amber-glow); }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-
     html, body {
-      height: 100%;
-      width: 100%;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font-sans);
-      overflow: hidden;
-      user-select: none;
+      height: 100%; width: 100%; background: var(--bg); color: var(--text);
+      font-family: var(--font-sans); overflow: hidden; user-select: none;
       -webkit-font-smoothing: antialiased;
     }
 
     .bg-grid {
-      position: fixed;
-      inset: 0;
-      background-image: radial-gradient(rgba(255, 255, 255, 0.048) 1px, transparent 1px);
+      position: fixed; inset: 0;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
       background-size: 28px 28px;
       mask-image: radial-gradient(ellipse 85% 85% at 50% 45%, #000 35%, transparent 100%);
-      pointer-events: none;
-      z-index: 0;
+      pointer-events: none; z-index: 0;
     }
-
     .aurora {
-      position: fixed;
-      inset: -20%;
+      position: fixed; inset: -20%;
       background:
-        radial-gradient(circle at 20% 22%, var(--state-glow), transparent 42%),
-        radial-gradient(circle at 82% 72%, rgba(56, 139, 253, 0.07), transparent 45%);
-      filter: blur(60px);
-      transition: background 0.9s cubic-bezier(0.22, 1, 0.36, 1);
-      pointer-events: none;
-      z-index: 0;
+        radial-gradient(circle at 18% 20%, var(--state-glow), transparent 42%),
+        radial-gradient(circle at 82% 76%, rgba(56, 139, 253, 0.07), transparent 45%);
+      filter: blur(60px); transition: background 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none; z-index: 0;
     }
 
     .app {
-      position: relative;
-      z-index: 1;
-      height: 100%;
-      display: grid;
-      grid-template-rows: 54px 1fr 126px;
-      gap: 12px;
-      padding: 14px 18px 16px;
-      max-width: 1520px;
-      margin: 0 auto;
+      position: relative; z-index: 1; height: 100%;
+      display: grid; grid-template-rows: 54px 1fr 122px;
+      gap: 12px; padding: 14px 18px 16px; max-width: 1560px; margin: 0 auto;
     }
 
     .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      backdrop-filter: blur(18px);
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
-      transition: border-color 0.25s ease, background 0.25s ease;
     }
 
-    /* HEADER */
+    /* TOP BAR */
     .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 18px;
-      border-radius: var(--radius-md);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px 0 18px; border-radius: var(--radius-md); gap: 12px;
     }
-
-    .brand { display: flex; align-items: center; gap: 12px; }
-
+    .brand { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
     .beacon {
-      width: 10px; height: 10px; border-radius: 50%;
-      background: var(--state-color);
-      box-shadow: 0 0 14px var(--state-color);
-      transition: background 0.4s ease, box-shadow 0.4s ease;
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--state-color); box-shadow: 0 0 14px var(--state-color);
     }
-
     body:not([data-state="idle"]) .beacon { animation: pulse-dot 1.8s ease-in-out infinite; }
     @keyframes pulse-dot { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.32); opacity: 0.65; } }
+    .brand-title { font-weight: 700; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; }
+    .brand-sub { color: var(--text-mute); font-size: 10px; font-family: var(--font-mono); letter-spacing: 0.08em; }
 
-    .brand-title { font-weight: 700; font-size: 13.5px; letter-spacing: 0.14em; text-transform: uppercase; }
-    .brand-sub {
-      color: var(--text-mute); font-size: 11px; font-family: var(--font-mono);
-      letter-spacing: 0.06em; padding-left: 10px; border-left: 1px solid var(--border);
+    /* NAV TABS */
+    .nav-tabs {
+      display: flex; gap: 4px; background: rgba(0, 0, 0, 0.28);
+      padding: 4px; border-radius: 10px; border: 1px solid var(--border);
     }
+    .nav-tab {
+      font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--text-dim); background: transparent; border: none;
+      padding: 6px 12px; border-radius: 7px; cursor: pointer; transition: all 0.2s ease;
+    }
+    .nav-tab:hover { color: var(--text); }
+    .nav-tab.active { background: rgba(255, 255, 255, 0.1); color: var(--text); }
 
-    .status-pills { display: flex; align-items: center; gap: 9px; }
+    .status-pills { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
     .pill {
-      display: flex; align-items: center; gap: 7px; padding: 5px 11px;
-      border-radius: 999px; border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.025);
-      font-size: 10.5px; font-family: var(--font-mono); letter-spacing: 0.06em; color: var(--text-dim);
+      display: flex; align-items: center; gap: 6px; padding: 5px 10px;
+      border-radius: 999px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.025);
+      font-size: 10px; font-family: var(--font-mono); letter-spacing: 0.06em; color: var(--text-dim);
     }
     .pill.live {
       border-color: color-mix(in srgb, var(--state-color) 45%, transparent);
-      color: var(--state-color);
-      background: color-mix(in srgb, var(--state-color) 10%, transparent);
+      color: var(--state-color); background: color-mix(in srgb, var(--state-color) 10%, transparent);
     }
-
     .battery-bar {
-      width: 24px; height: 11px; border: 1px solid var(--text-dim);
-      border-radius: 3px; padding: 1.5px; position: relative; display: flex; align-items: center;
+      width: 22px; height: 10px; border: 1px solid var(--text-dim);
+      border-radius: 3px; padding: 1px; position: relative; display: flex; align-items: center;
     }
     .battery-bar::after {
-      content: ""; position: absolute; right: -3.5px; top: 2.5px;
+      content: ""; position: absolute; right: -3px; top: 2px;
       width: 2px; height: 4px; border-radius: 0 2px 2px 0; background: var(--text-dim);
     }
-    .battery-fill { height: 100%; width: 0%; border-radius: 1.5px; background: var(--accent); transition: width 0.5s ease, background 0.3s ease; }
+    .battery-fill { height: 100%; width: 0%; border-radius: 1.5px; background: var(--accent); transition: width 0.5s ease; }
     .battery-fill.warn { background: var(--amber); }
     .battery-fill.low  { background: var(--danger); }
 
-    /* MAIN GRID */
-    .main {
-      display: grid;
-      grid-template-columns: 1.16fr 0.92fr 1.02fr;
-      gap: 12px;
-      min-height: 0;
-    }
+    /* TAB PANELS */
+    .tab-area { min-height: 0; position: relative; }
+    .tab-panel { display: none; height: 100%; min-height: 0; }
+    .tab-panel.active { display: grid; }
 
-    /* LEFT: HERO DECK */
+    /* COCKPIT TAB */
+    #tab-cockpit { grid-template-columns: 1.12fr 0.96fr 0.98fr; gap: 12px; }
+
     .hero {
-      padding: 22px 24px 18px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      position: relative;
-      overflow: hidden;
-      min-width: 0;
+      padding: 20px 22px 16px; display: flex; flex-direction: column;
+      justify-content: space-between; position: relative; overflow: hidden; min-width: 0;
     }
-
     .hero::before {
-      content: ""; position: absolute; top: 0; left: 24px; right: 24px; height: 1px;
-      background: linear-gradient(90deg, transparent, var(--state-color), transparent);
-      opacity: 0.55;
+      content: ""; position: absolute; top: 0; left: 22px; right: 22px; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--state-color), transparent); opacity: 0.55;
     }
-
-    .eyebrow {
-      font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.2em;
-      text-transform: uppercase; color: var(--state-color); margin-bottom: 8px;
-    }
-
-    .hero-headline {
-      font-size: clamp(26px, 2.7vw, 36px); font-weight: 600;
-      letter-spacing: -0.03em; line-height: 1.06; margin-bottom: 7px;
-    }
-
-    .hero-desc { font-size: 12.5px; color: var(--text-dim); line-height: 1.48; }
+    .eyebrow { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--state-color); margin-bottom: 6px; }
+    .hero-headline { font-size: clamp(24px, 2.5vw, 34px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.06; margin-bottom: 6px; }
+    .hero-desc { font-size: 12px; color: var(--text-dim); line-height: 1.45; }
 
     .waveform-wrap {
-      margin: 14px 0 12px; height: 76px;
-      display: flex; align-items: center; justify-content: center;
+      margin: 12px 0 10px; height: 70px; display: flex; align-items: center;
       border-radius: var(--radius-md); background: rgba(0, 0, 0, 0.28);
       border: 1px solid rgba(255, 255, 255, 0.05); padding: 8px 14px; position: relative;
     }
     #waveform { width: 100%; height: 100%; display: block; }
-    .wave-meta {
-      position: absolute; right: 12px; bottom: 6px;
-      font-family: var(--font-mono); font-size: 9.5px; color: var(--text-mute); letter-spacing: 0.06em;
-    }
+    .wave-meta { position: absolute; right: 12px; bottom: 5px; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-mute); }
 
-    .rings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .rings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
     .ring-card {
-      display: flex; align-items: center; gap: 11px; padding: 10px 12px;
+      display: flex; align-items: center; gap: 11px; padding: 9px 11px;
       border-radius: var(--radius-md); background: rgba(255, 255, 255, 0.022); border: 1px solid var(--border);
     }
-    .ring-svg { width: 50px; height: 50px; transform: rotate(-90deg); flex-shrink: 0; }
+    .ring-svg { width: 48px; height: 48px; transform: rotate(-90deg); flex-shrink: 0; }
     .ring-track { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 4; }
-    .ring-prog {
-      fill: none; stroke: var(--state-color); stroke-width: 4; stroke-linecap: round;
-      transition: stroke-dashoffset 0.25s linear, stroke 0.4s ease;
-    }
-    .ring-label {
-      font-family: var(--font-mono); font-size: 9.5px; text-transform: uppercase;
-      letter-spacing: 0.13em; color: var(--text-mute); margin-bottom: 2px;
-    }
-    .ring-value { font-family: var(--font-mono); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .ring-prog { fill: none; stroke: var(--state-color); stroke-width: 4; stroke-linecap: round; transition: stroke-dashoffset 0.25s linear; }
+    .ring-label { font-family: var(--font-mono); font-size: 9px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-mute); margin-bottom: 2px; }
+    .ring-value { font-family: var(--font-mono); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
     .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .btn {
-      font-family: var(--font-sans); font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em;
-      border-radius: 11px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.045);
-      color: var(--text); padding: 11px 14px; cursor: pointer;
+      font-family: var(--font-sans); font-size: 12px; font-weight: 600;
+      border-radius: 10px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.045);
+      color: var(--text); padding: 10px 13px; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease;
+      transition: all 0.16s ease;
     }
     .btn:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--border-strong); transform: translateY(-1px); }
-    .btn:active { transform: translateY(0) scale(0.985); }
-
+    .btn:active { transform: scale(0.985); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
     .btn-primary {
-      grid-column: span 2;
-      background: var(--text); color: #07080A; border-color: transparent;
-      box-shadow: 0 6px 24px rgba(255, 255, 255, 0.12); padding: 12px 16px;
+      grid-column: span 2; background: var(--text); color: #07080A; border-color: transparent;
+      box-shadow: 0 6px 22px rgba(255, 255, 255, 0.12); padding: 11px 16px;
     }
-    .btn-primary:hover { background: #ffffff; box-shadow: 0 8px 28px rgba(255, 255, 255, 0.2); }
-    .btn-primary.running {
-      background: rgba(255, 69, 58, 0.14); color: #FF6B62;
-      border-color: rgba(255, 69, 58, 0.45); box-shadow: 0 6px 24px rgba(255, 69, 58, 0.16);
-    }
-    .btn-primary.running:hover { background: rgba(255, 69, 58, 0.24); }
-    .btn-toggle.active {
-      background: color-mix(in srgb, var(--amber) 14%, transparent);
-      border-color: color-mix(in srgb, var(--amber) 45%, transparent); color: var(--amber);
-    }
-    .btn-leave:hover {
-      background: rgba(255, 69, 58, 0.14);
-      border-color: rgba(255, 69, 58, 0.45);
-      color: #FF6B62;
-    }
+    .btn-primary:hover { background: #fff; }
+    .btn-primary.running { background: rgba(255, 69, 58, 0.15); color: #FF6B62; border-color: rgba(255, 69, 58, 0.45); }
+    .btn-toggle.active { background: rgba(245, 166, 35, 0.14); border-color: rgba(245, 166, 35, 0.45); color: var(--amber); }
+    .btn-leave:hover { background: rgba(255, 69, 58, 0.14); border-color: rgba(255, 69, 58, 0.45); color: #FF6B62; }
+    .btn-accent { background: rgba(16, 244, 139, 0.12); border-color: rgba(16, 244, 139, 0.35); color: var(--accent); }
+    .btn-accent:hover { background: rgba(16, 244, 139, 0.2); }
 
-    /* MIDDLE: QUEST SCREEN MIRROR */
-    .mirror-card {
-      padding: 16px 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-      min-height: 0;
-    }
-    .mirror-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    }
-    .mirror-title-wrap { display: flex; align-items: center; gap: 8px; }
-    .mirror-dot {
-      width: 7px; height: 7px; border-radius: 50%; background: var(--text-mute);
-      transition: background 0.3s ease, box-shadow 0.3s ease;
-    }
-    .mirror-dot.live { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
-    .mirror-dot.rec  { background: var(--danger); box-shadow: 0 0 10px var(--danger); animation: pulse-dot 1.1s ease-in-out infinite; }
-    .mini-btn.rec-on { color: #FF6B62; border-color: rgba(255, 69, 58, 0.5); background: rgba(255, 69, 58, 0.14); }
-    .field select {
-      width: 100%; background: rgba(0, 0, 0, 0.36); border: 1px solid var(--border);
-      border-radius: 8px; padding: 6px 8px; color: var(--text);
-      font-family: var(--font-mono); font-size: 10.5px; outline: none;
-    }
-    .field select option { background: #101218; color: var(--text); }
-    .mirror-actions { display: flex; align-items: center; gap: 6px; }
     .mini-btn {
-      font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase;
+      font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.09em; text-transform: uppercase;
       color: var(--text-dim); background: rgba(255, 255, 255, 0.035);
       border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px; cursor: pointer;
       transition: all 0.2s ease;
     }
     .mini-btn:hover { color: var(--text); border-color: var(--border-strong); }
-    .mini-btn.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+    .mini-btn.active { color: var(--accent); border-color: rgba(16, 244, 139, 0.45); background: rgba(16, 244, 139, 0.1); }
+    .mini-btn.rec-on { color: #FF6B62; border-color: rgba(255, 69, 58, 0.5); background: rgba(255, 69, 58, 0.14); }
+    .mini-btn.danger:hover { color: #FF6B62; border-color: rgba(255, 69, 58, 0.5); }
 
+    /* MIRROR */
+    .mirror-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; min-width: 0; min-height: 0; }
+    .mirror-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .mirror-title-wrap { display: flex; align-items: center; gap: 7px; }
+    .mirror-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-mute); }
+    .mirror-dot.live { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    .mirror-dot.rec  { background: var(--danger); box-shadow: 0 0 10px var(--danger); animation: pulse-dot 1.1s infinite; }
+    .mirror-actions { display: flex; gap: 5px; flex-wrap: wrap; }
     .mirror-viewport {
-      flex: 1;
-      min-height: 0;
-      border-radius: var(--radius-md);
-      background: #020203;
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      position: relative;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      flex: 1; min-height: 0; border-radius: var(--radius-md); background: #020203;
+      border: 1px solid rgba(255, 255, 255, 0.07); position: relative; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
     }
-    #mirrorImg {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      display: none;
-    }
-    .mirror-placeholder {
-      text-align: center;
-      padding: 16px;
-      color: var(--text-mute);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      line-height: 1.6;
-      letter-spacing: 0.05em;
-    }
+    #mirrorImg { width: 100%; height: 100%; object-fit: contain; display: none; }
+    .mirror-placeholder { text-align: center; padding: 14px; color: var(--text-mute); font-family: var(--font-mono); font-size: 11px; line-height: 1.6; }
     .mirror-hud {
-      position: absolute; left: 10px; bottom: 8px; right: 10px;
-      display: flex; justify-content: space-between; align-items: center;
-      pointer-events: none;
-      font-family: var(--font-mono); font-size: 9.5px; color: rgba(255, 255, 255, 0.72);
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      position: absolute; left: 10px; bottom: 8px; right: 10px; display: flex;
+      justify-content: space-between; font-family: var(--font-mono); font-size: 9.5px;
+      color: rgba(255, 255, 255, 0.78); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95); pointer-events: none;
+    }
+    .room-badge {
+      position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 6px;
+      background: rgba(6, 7, 9, 0.72); border: 1px solid rgba(16, 244, 139, 0.4);
+      font-family: var(--font-mono); font-size: 10px; color: var(--accent); display: none;
     }
 
-    /* RIGHT: TELEMETRY & TUNING */
-    .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
-    .bento { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-    .stat { padding: 12px 14px; border-radius: var(--radius-md); }
-    .stat-label {
-      font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.16em;
-      text-transform: uppercase; color: var(--text-mute); margin-bottom: 5px;
-    }
-    .stat-val { font-family: var(--font-mono); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    /* RIGHT COL */
+    .side { display: flex; flex-direction: column; gap: 11px; min-height: 0; min-width: 0; }
+    .bento { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat { padding: 11px 13px; border-radius: var(--radius-md); }
+    .stat-label { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-mute); margin-bottom: 4px; }
+    .stat-val { font-family: var(--font-mono); font-size: 16.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .stat-val.ok { color: var(--accent); }
     .stat-val.warn { color: var(--amber); }
 
-    .tuning {
-      padding: 16px 18px; flex: 1; display: flex; flex-direction: column;
-      justify-content: space-between; gap: 10px; min-height: 0;
-    }
-    .section-head {
-      font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.18em;
-      text-transform: uppercase; color: var(--text-mute);
-    }
-    .slider-group { display: flex; flex-direction: column; gap: 5px; }
-    .slider-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--text-dim); }
-    .slider-top span:last-child { font-family: var(--font-mono); color: var(--text); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+    .panel { padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; min-height: 0; overflow-y: auto; }
+    .panel::-webkit-scrollbar { width: 5px; }
+    .panel::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 99px; }
+    .section-head { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-mute); }
 
+    .slider-group { display: flex; flex-direction: column; gap: 5px; }
+    .slider-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-dim); }
+    .slider-top span:last-child { font-family: var(--font-mono); color: var(--text); font-size: 11.5px; font-variant-numeric: tabular-nums; }
     input[type="range"] {
       -webkit-appearance: none; width: 100%; height: 3px; border-radius: 99px;
       background: rgba(255, 255, 255, 0.12); outline: none; cursor: pointer;
     }
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
-      background: var(--text); border: 2px solid #07080A;
-      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 8px rgba(0, 0, 0, 0.5);
-      transition: transform 0.15s ease;
+      background: var(--text); border: 2px solid #07080A; box-shadow: 0 0 0 1px rgba(255,255,255,0.35);
     }
-    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.18); }
 
-    .target-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-      padding-top: 8px; border-top: 1px solid var(--border);
-    }
     .field label {
       display: block; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.14em;
       text-transform: uppercase; color: var(--text-mute); margin-bottom: 4px;
     }
-    .field input {
-      width: 100%; background: rgba(0, 0, 0, 0.32); border: 1px solid var(--border);
-      border-radius: 8px; padding: 6px 8px; color: var(--text);
-      font-family: var(--font-mono); font-size: 10.5px; outline: none;
+    .field input, .field select {
+      width: 100%; background: rgba(0, 0, 0, 0.34); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 9px; color: var(--text);
+      font-family: var(--font-mono); font-size: 11px; outline: none;
     }
-    .field input:focus { border-color: var(--border-strong); }
+    .field input:focus, .field select:focus { border-color: var(--border-strong); }
+    .field select option { background: #101218; color: var(--text); }
 
-    /* BOTTOM CONSOLE */
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: 100%; min-height: 0; }
+    .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; height: 100%; min-height: 0; }
+
+    /* LIST ITEMS (Playlist / Clips / Profiles) */
+    .list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; min-height: 0; padding-right: 2px; }
+    .list-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border); font-size: 12px; transition: border-color 0.2s;
+    }
+    .list-item:hover { border-color: var(--border-strong); }
+    .list-item.active { border-color: rgba(16, 244, 139, 0.5); background: rgba(16, 244, 139, 0.08); }
+    .item-main { min-width: 0; flex: 1; cursor: pointer; }
+    .item-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+    .item-sub { font-family: var(--font-mono); font-size: 10px; color: var(--text-mute); margin-top: 2px; }
+    .item-actions { display: flex; gap: 4px; flex-shrink: 0; }
+    .tag-react { color: #FF6B62; font-weight: 600; }
+
+    .check-row {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12.5px; color: var(--text-dim); padding: 6px 0;
+    }
+    .check-row input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+
+    /* KEYCAP */
+    .kbd {
+      font-family: var(--font-mono); font-size: 10px; padding: 3px 7px;
+      border-radius: 6px; border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.05); color: var(--text);
+    }
+
+    /* CONSOLE */
     .console { padding: 10px 16px; display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-md); }
-    .console-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-    .clear-btn {
-      font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
-      color: var(--text-mute); background: transparent; border: 1px solid transparent;
-      border-radius: 6px; padding: 2px 8px; cursor: pointer;
-    }
-    .clear-btn:hover { color: var(--text); border-color: var(--border); }
-    .logs {
-      flex: 1; overflow-y: auto; font-family: var(--font-mono); font-size: 11px;
-      line-height: 1.5; color: var(--text-dim); padding-right: 4px; user-select: text;
-    }
+    .console-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+    .logs { flex: 1; overflow-y: auto; font-family: var(--font-mono); font-size: 11px; line-height: 1.48; color: var(--text-dim); user-select: text; }
     .logs::-webkit-scrollbar { width: 5px; }
     .logs::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 99px; }
     .log-line { display: flex; gap: 10px; }
@@ -396,6 +312,7 @@
     .log-tag-audio { color: #FF7B72; }
     .log-tag-adb   { color: #79C0FF; }
     .log-tag-warn  { color: var(--amber); }
+    .log-tag-rec   { color: #D2A8FF; }
   </style>
 </head>
 <body data-state="idle">
@@ -406,14 +323,32 @@
     <!-- TOP BAR -->
     <header class="card topbar">
       <div class="brand">
+        <div style="width:30px;height:30px;border-radius:8px;background:radial-gradient(circle at 50% 25%,#2B1115,#090A0E);border:1px solid rgba(255,255,255,0.14);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+          <svg viewBox="0 0 120 120" width="24" height="24" xmlns="http://www.w3.org/2000/svg">
+            <g transform="translate(-3,-2) rotate(-8 60 60)"><path d="M20 44 C20 38, 25 36, 32 36 H57 L53 56 L58 68 L52 84 H32 C25 84, 20 80, 20 74 Z" fill="#F1F5F9"/><circle cx="39" cy="60" r="7" fill="#0F172A"/></g>
+            <g transform="translate(4,2) rotate(9 60 60)"><path d="M63 36 H88 C95 36, 100 38, 100 44 V74 C100 80, 95 84, 88 84 H58 L64 68 L59 56 Z" fill="#CBD5E1"/><circle cx="81" cy="60" r="7" fill="#0F172A"/></g>
+            <path d="M62 24 L54 52 L64 62 L52 96" stroke="#FF453A" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
         <div class="beacon"></div>
-        <div class="brand-title">GILLA // BOT</div>
-        <div class="brand-sub">v2.1 · Live Mirror &amp; Lobby Hopper</div>
+        <div>
+          <div class="brand-title">GILLA // BOT</div>
+          <div class="brand-sub">v3.0 Broadcast Console</div>
+        </div>
       </div>
+
+      <nav class="nav-tabs">
+        <button class="nav-tab active" data-tab="cockpit" onclick="switchTab('cockpit')">Cockpit</button>
+        <button class="nav-tab" data-tab="audio" onclick="switchTab('audio')">Audio Lab</button>
+        <button class="nav-tab" data-tab="clips" onclick="switchTab('clips')">Clips</button>
+        <button class="nav-tab" data-tab="auto" onclick="switchTab('auto')">Automation</button>
+        <button class="nav-tab" data-tab="system" onclick="switchTab('system')">System</button>
+      </nav>
+
       <div class="status-pills">
         <button class="mini-btn" id="connectBtn" onclick="connectVR()">Connect VR</button>
         <div class="pill live" id="modePill">STANDBY</div>
-        <div class="pill" id="questPill">QUEST: DISCONNECTED</div>
+        <div class="pill" id="questPill">OFFLINE</div>
         <div class="pill" id="batteryPill">
           <div class="battery-bar"><div class="battery-fill" id="batteryFill"></div></div>
           <span id="batteryText">--%</span>
@@ -421,159 +356,322 @@
       </div>
     </header>
 
-    <!-- MAIN 3-COLUMN COCKPIT -->
-    <main class="main">
-      <!-- LEFT: BROADCAST DECK -->
-      <section class="card hero">
-        <div>
-          <div class="eyebrow" id="eyebrow">System Ready</div>
-          <h1 class="hero-headline" id="headline">Standing By</h1>
-          <p class="hero-desc" id="subtext">
-            Connect your Meta Quest 2 via USB or Wireless ADB, then press Start to auto-launch GILLA, broadcast in lobbies, and hop automatically.
-          </p>
-        </div>
+    <!-- MAIN TAB AREA -->
+    <div class="tab-area">
 
-        <div class="waveform-wrap">
-          <canvas id="waveform"></canvas>
-          <div class="wave-meta" id="waveMeta">gilla_warning_bot_v2.wav · 23.9s</div>
-        </div>
+      <!-- TAB 1: COCKPIT -->
+      <div class="tab-panel active" id="tab-cockpit">
+        <section class="card hero">
+          <div>
+            <div class="eyebrow" id="eyebrow">System Ready · v3.0.0</div>
+            <h1 class="hero-headline" id="headline">Standing By</h1>
+            <p class="hero-desc" id="subtext">Connect your Quest 2, press Start to auto-launch GILLA, broadcast in lobbies, and capture reactions.</p>
+          </div>
 
-        <div class="rings-row">
-          <div class="ring-card">
-            <svg class="ring-svg" viewBox="0 0 64 64">
-              <circle class="ring-track" cx="32" cy="32" r="26" />
-              <circle class="ring-prog" id="audioRing" cx="32" cy="32" r="26"
-                stroke-dasharray="163.36" stroke-dashoffset="163.36" />
-            </svg>
-            <div>
-              <div class="ring-label" id="audioRingLabel">Next Play</div>
-              <div class="ring-value" id="audioRingVal">--s</div>
+          <div class="waveform-wrap">
+            <canvas id="waveform"></canvas>
+            <div class="wave-meta" id="waveMeta">gilla_warning_bot_v2.wav · 23.9s</div>
+          </div>
+
+          <div class="rings-row">
+            <div class="ring-card">
+              <svg class="ring-svg" viewBox="0 0 64 64">
+                <circle class="ring-track" cx="32" cy="32" r="26" />
+                <circle class="ring-prog" id="audioRing" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36" />
+              </svg>
+              <div>
+                <div class="ring-label" id="audioRingLabel">Next Play</div>
+                <div class="ring-value" id="audioRingVal">--s</div>
+              </div>
+            </div>
+            <div class="ring-card">
+              <svg class="ring-svg" viewBox="0 0 64 64">
+                <circle class="ring-track" cx="32" cy="32" r="26" />
+                <circle class="ring-prog" id="stayRing" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36" />
+              </svg>
+              <div>
+                <div class="ring-label">Lobby Stay</div>
+                <div class="ring-value" id="stayRingVal">--:--</div>
+              </div>
             </div>
           </div>
-          <div class="ring-card">
-            <svg class="ring-svg" viewBox="0 0 64 64">
-              <circle class="ring-track" cx="32" cy="32" r="26" />
-              <circle class="ring-prog" id="stayRing" cx="32" cy="32" r="26"
-                stroke-dasharray="163.36" stroke-dashoffset="163.36" />
-            </svg>
-            <div>
-              <div class="ring-label">Lobby Stay</div>
-              <div class="ring-value" id="stayRingVal">--:--</div>
+
+          <div class="controls-grid">
+            <button class="btn btn-primary" id="startBtn" onclick="toggleBot()"><span id="startBtnLabel">Start Broadcast</span></button>
+            <button class="btn" onclick="testAudio()">Test Audio</button>
+            <button class="btn btn-leave" onclick="stopAllAudio()">Stop Audio</button>
+            <button class="btn" onclick="manualHop()">Hop Lobby</button>
+            <button class="btn btn-leave" onclick="leaveGame()">Leave Game</button>
+            <button class="btn btn-toggle" id="audioOnlyBtn" onclick="toggleAudioOnly()" style="grid-column: span 2;">Audio Only Mode</button>
+          </div>
+        </section>
+
+        <section class="card mirror-card">
+          <div class="mirror-head">
+            <div class="mirror-title-wrap">
+              <div class="mirror-dot" id="mirrorDot"></div>
+              <div class="section-head">Quest Mirror</div>
+            </div>
+            <div class="mirror-actions">
+              <button class="mini-btn rec-on" id="recToggleBtn" onclick="toggleAutoRecord()">Auto-Rec</button>
+              <button class="mini-btn" onclick="openRecordings()">Clips</button>
+              <button class="mini-btn active" id="eyeBtn" onclick="toggleMirrorMode()">Left Eye</button>
+              <button class="mini-btn active" id="mirrorToggleBtn" onclick="toggleMirror()">Live</button>
             </div>
           </div>
-        </div>
-
-        <div class="controls-grid">
-          <button class="btn btn-primary" id="startBtn" onclick="toggleBot()">
-            <span id="startBtnLabel">Start Broadcast</span>
-          </button>
-          <button class="btn" id="testBtn" onclick="testAudio()">Test Audio</button>
-          <button class="btn" id="hopBtn" onclick="manualHop()">Hop Lobby</button>
-          <button class="btn btn-leave" id="leaveBtn" onclick="leaveGame()">Leave Game</button>
-          <button class="btn btn-toggle" id="audioOnlyBtn" onclick="toggleAudioOnly()">Audio Only</button>
-        </div>
-      </section>
-
-      <!-- MIDDLE: LIVE QUEST SCREEN MIRROR -->
-      <section class="card mirror-card">
-        <div class="mirror-head">
-          <div class="mirror-title-wrap">
-            <div class="mirror-dot" id="mirrorDot"></div>
-            <div class="section-head">Quest Mirror</div>
-          </div>
-          <div class="mirror-actions">
-            <button class="mini-btn rec-on" id="recToggleBtn" onclick="toggleAutoRecord()">Auto-Rec</button>
-            <button class="mini-btn" onclick="openRecordings()">Clips</button>
-            <button class="mini-btn active" id="eyeBtn" onclick="toggleMirrorMode()">Left Eye</button>
-            <button class="mini-btn active" id="mirrorToggleBtn" onclick="toggleMirror()">Live</button>
-          </div>
-        </div>
-        <div class="mirror-viewport">
-          <img id="mirrorImg" alt="Quest 2 live screen mirror" />
-          <div class="mirror-placeholder" id="mirrorPlaceholder">
-            QUEST SIGNAL OFFLINE<br />Waiting for ADB connection...
-          </div>
-          <div class="mirror-hud">
-            <span id="mirrorModeLabel">SINGLE EYE</span>
-            <span id="mirrorFps">-- FPS</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- RIGHT: TELEMETRY & TUNING -->
-      <aside class="side">
-        <div class="bento">
-          <div class="card stat">
-            <div class="stat-label">Lobby</div>
-            <div class="stat-val" id="statLobby">OFFLINE</div>
-          </div>
-          <div class="card stat">
-            <div class="stat-label">Lobby Hops</div>
-            <div class="stat-val" id="statHops">0</div>
-          </div>
-          <div class="card stat">
-            <div class="stat-label">UDP · Mic</div>
-            <div class="stat-val" id="statNet">0 · IDLE</div>
-          </div>
-          <div class="card stat">
-            <div class="stat-label">Plays Sent</div>
-            <div class="stat-val" id="statPlays">0</div>
-          </div>
-        </div>
-
-        <div class="card tuning">
-          <div class="section-head">Broadcast &amp; Lobby Tuning</div>
-
-          <div class="slider-group">
-            <div class="slider-top">
-              <span>Output Volume</span>
-              <span id="volVal">100%</span>
+          <div class="mirror-viewport">
+            <div class="room-badge" id="roomBadge">ROOM: ----</div>
+            <img id="mirrorImg" alt="Quest 2 live screen mirror" />
+            <div class="mirror-placeholder" id="mirrorPlaceholder">QUEST SIGNAL OFFLINE<br />Waiting for ADB connection...</div>
+            <div class="mirror-hud">
+              <span id="mirrorModeLabel">SINGLE EYE</span>
+              <span id="mirrorFps">-- FPS</span>
             </div>
-            <input type="range" id="volSlider" min="0" max="100" value="100" oninput="onSliderChange()" />
           </div>
+        </section>
 
-          <div class="slider-group">
-            <div class="slider-top">
-              <span>Pause Between Plays</span>
-              <span id="pauseVal">25s</span>
+        <aside class="side">
+          <div class="bento">
+            <div class="card stat">
+              <div class="stat-label">Lobby</div>
+              <div class="stat-val" id="statLobby">OFFLINE</div>
             </div>
-            <input type="range" id="pauseSlider" min="5" max="120" value="25" oninput="onSliderChange()" />
-          </div>
-
-          <div class="slider-group">
-            <div class="slider-top">
-              <span>Lobby Stay Duration</span>
-              <span id="stayVal">5m 00s</span>
+            <div class="card stat">
+              <div class="stat-label">Lobby Hops</div>
+              <div class="stat-val" id="statHops">0</div>
             </div>
-            <input type="range" id="staySlider" min="30" max="900" step="15" value="300" oninput="onSliderChange()" />
+            <div class="card stat">
+              <div class="stat-label">UDP · Mic</div>
+              <div class="stat-val" id="statNet">0 · IDLE</div>
+            </div>
+            <div class="card stat">
+              <div class="stat-label">Plays · Rec</div>
+              <div class="stat-val" id="statPlays">0</div>
+            </div>
           </div>
 
-          <div class="target-grid">
+          <div class="card panel" style="flex: 1; justify-content: space-between;">
+            <div class="section-head">Quick Tuning</div>
+
+            <div class="slider-group">
+              <div class="slider-top"><span>Output Volume</span><span id="volVal">100%</span></div>
+              <input type="range" id="volSlider" min="0" max="100" value="100" oninput="onSliderChange()" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-top"><span>Pause Between Plays</span><span id="pauseVal">25s</span></div>
+              <input type="range" id="pauseSlider" min="5" max="120" value="25" oninput="onSliderChange()" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-top"><span>Lobby Stay Duration</span><span id="stayVal">5m 00s</span></div>
+              <input type="range" id="staySlider" min="30" max="900" step="15" value="300" oninput="onSliderChange()" />
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border);">
+              <div class="field">
+                <label for="wirelessInput">Wireless ADB</label>
+                <input id="wirelessInput" type="text" value="192.168.68.81:5555" onchange="pushConfig()" />
+              </div>
+              <div class="field">
+                <label for="pkgInput">Package ID</label>
+                <input id="pkgInput" type="text" value="com.playgilla.gilla" onchange="pushConfig()" />
+              </div>
+              <div class="field" style="grid-column: span 2;">
+                <label for="micInput">Response Audio Source (No Alert Audio)</label>
+                <select id="micInput" onchange="pushConfig()">
+                  <option value="quest_output">Quest Internal VR Audio (scrcpy)</option>
+                  <option value="">Video only (no audio)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- TAB 2: AUDIO LAB (#1 Playlist + #8 DSP FX) -->
+      <div class="tab-panel" id="tab-audio">
+        <div class="two-col">
+          <section class="card panel">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div class="section-head">Multi-Clip Audio Playlist</div>
+              <div style="display: flex; gap: 6px;">
+                <select id="playlistMode" class="mini-btn" onchange="setPlaylistMode()" style="text-transform:none;">
+                  <option value="sequential">Sequential</option>
+                  <option value="shuffle">Shuffle</option>
+                  <option value="single">Single Loop</option>
+                </select>
+                <button class="btn btn-accent" style="padding: 6px 12px; font-size: 11px;" onclick="addPlaylistClip()">+ Add Audio</button>
+              </div>
+            </div>
+            <div class="list" id="playlistEl"></div>
+          </section>
+
+          <section class="card panel" style="justify-content: space-between;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div class="section-head">Live Robot Voice Tuner (DSP)</div>
+              <button class="mini-btn" onclick="resetFX()">Reset FX</button>
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-top"><span>Pitch Shift</span><span id="fxPitchVal">1.00×</span></div>
+              <input type="range" id="fxPitch" min="0.65" max="1.45" step="0.02" value="1.0" oninput="onFXChange()" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-top"><span>Playback Speed</span><span id="fxSpeedVal">1.00×</span></div>
+              <input type="range" id="fxSpeed" min="0.70" max="1.40" step="0.02" value="1.0" oninput="onFXChange()" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-top"><span>Overdrive Distortion</span><span id="fxDistVal">0%</span></div>
+              <input type="range" id="fxDist" min="0" max="1" step="0.05" value="0" oninput="onFXChange()" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-top"><span>Radio Static</span><span id="fxStaticVal">0%</span></div>
+              <input type="range" id="fxStatic" min="0" max="0.5" step="0.02" value="0" oninput="onFXChange()" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-top"><span>Robot Ring Modulator</span><span id="fxRobotVal">0 Hz</span></div>
+              <input type="range" id="fxRobot" min="0" max="180" step="5" value="0" oninput="onFXChange()" />
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <button class="btn btn-primary" style="grid-column: auto;" onclick="testAudio()">Preview Voice Effect</button>
+              <button class="btn btn-leave" onclick="stopAllAudio()">Stop Audio</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- TAB 3: CLIPS GALLERY (#3 + #4) -->
+      <div class="tab-panel" id="tab-clips">
+        <section class="card panel" style="width: 100%; height: 100%;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <div class="section-head">Saved Lobby Clips</div>
+              <input id="clipSearch" type="text" placeholder="Filter by room / name..." oninput="renderClips()"
+                style="background:rgba(0,0,0,0.34);border:1px solid var(--border);border-radius:8px;padding:5px 10px;color:var(--text);font-family:var(--font-mono);font-size:11px;width:220px;outline:none;" />
+              <button class="mini-btn" id="starredFilterBtn" onclick="toggleStarredFilter()">★ Starred Only</button>
+            </div>
+            <div style="display: flex; gap: 6px;">
+              <button class="mini-btn" onclick="changeClipsDir()">Change Folder</button>
+              <button class="mini-btn" onclick="resetClipsDir()">Reset</button>
+              <button class="mini-btn" onclick="refreshClips()">Refresh</button>
+              <button class="mini-btn active" onclick="openRecordings()">Open Folder</button>
+            </div>
+          </div>
+          <div id="clipsDirLabel" style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+          <div class="list" id="clipsEl" style="margin-top: 2px;"></div>
+        </section>
+      </div>
+
+      <!-- TAB 4: AUTOMATION (#2 Discord + #4 Silence + #5 Schedule) -->
+      <div class="tab-panel" id="tab-auto">
+        <div class="two-col">
+          <section class="card panel">
+            <div class="section-head">Smart Schedule &amp; Limits</div>
+            <div class="check-row">
+              <span>Enable Active Hours Schedule</span>
+              <input type="checkbox" id="schedEnabled" onchange="pushAutoConfig()" />
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+              <div class="field">
+                <label>Start Time (24h)</label>
+                <input type="time" id="schedStart" value="15:00" onchange="pushAutoConfig()" />
+              </div>
+              <div class="field">
+                <label>Stop Time (24h)</label>
+                <input type="time" id="schedEnd" value="21:00" onchange="pushAutoConfig()" />
+              </div>
+            </div>
             <div class="field">
-              <label for="wirelessInput">Wireless ADB</label>
-              <input id="wirelessInput" type="text" value="192.168.68.81:5555" onchange="pushConfig()" />
+              <label>Auto-Stop After Max Lobbies (0 = Unlimited)</label>
+              <input type="number" id="maxLobbies" min="0" max="999" value="0" onchange="pushAutoConfig()" />
+            </div>
+
+            <div class="section-head" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);">Reaction &amp; Silence Filter</div>
+            <div class="check-row">
+              <span>Auto-Skip Silent Lobbies (save disk space)</span>
+              <input type="checkbox" id="skipSilent" onchange="pushAutoConfig()" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-top"><span>Silence Threshold</span><span id="silThreshVal">-36 dB</span></div>
+              <input type="range" id="silThresh" min="-60" max="-15" step="1" value="-36" oninput="document.getElementById('silThreshVal').textContent=this.value+' dB'; pushAutoConfig();" />
+            </div>
+            <div class="check-row" style="padding-top: 6px;">
+              <span>Enable GillaOS Room Code OCR</span>
+              <input type="checkbox" id="ocrEnabled" checked onchange="pushAutoConfig()" />
+            </div>
+          </section>
+
+          <section class="card panel">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div class="section-head">Discord Webhook Alerts</div>
+              <button class="mini-btn active" onclick="testWebhook()">Test Webhook</button>
             </div>
             <div class="field">
-              <label for="pkgInput">Package ID</label>
-              <input id="pkgInput" type="text" value="com.playgilla.gilla" onchange="pushConfig()" />
+              <label>Webhook URL</label>
+              <input type="text" id="discordUrl" placeholder="https://discord.com/api/webhooks/..." onchange="pushAutoConfig()" />
             </div>
-            <div class="field" style="grid-column: span 2;">
-              <label for="micInput">Response Audio Source (No Alert Audio)</label>
-              <select id="micInput" onchange="pushConfig()">
-                <option value="quest_output">Quest Internal VR Audio (scrcpy)</option>
-                <option value="">Video only (no audio)</option>
-              </select>
-            </div>
-          </div>
+            <div class="check-row"><span>Notify on Lobby Join</span><input type="checkbox" id="dcLobby" checked onchange="pushAutoConfig()" /></div>
+            <div class="check-row"><span>Notify on Clip Saved</span><input type="checkbox" id="dcClips" checked onchange="pushAutoConfig()" /></div>
+            <div class="check-row"><span>Notify on Low Battery (≤ 20%)</span><input type="checkbox" id="dcBatt" checked onchange="pushAutoConfig()" /></div>
+            <div class="check-row"><span>Upload Clips to Discord (≤ 8 MB)</span><input type="checkbox" id="dcUpload" onchange="pushAutoConfig()" /></div>
+            <div id="webhookStatus" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-mute); margin-top: 4px;"></div>
+          </section>
         </div>
-      </aside>
-    </main>
+      </div>
 
-    <!-- CONSOLE -->
+      <!-- TAB 5: SYSTEM (#6 Profiles/Scanner + #9 Tray/Hotkeys + #10 Updates/Integrity) -->
+      <div class="tab-panel" id="tab-system">
+        <div class="three-col">
+          <section class="card panel">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div class="section-head">Saved Quest Profiles</div>
+              <button class="mini-btn active" id="scanBtn" onclick="scanQuests()">Scan Wi-Fi</button>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+              <input id="profName" placeholder="Profile name" style="background:rgba(0,0,0,0.34);border:1px solid var(--border);border-radius:8px;padding:6px 8px;color:var(--text);font-size:11px;outline:none;" />
+              <button class="mini-btn" onclick="saveProfile()">Save Current</button>
+            </div>
+            <div class="list" id="profilesEl"></div>
+            <div id="scanResult" style="font-family: var(--font-mono); font-size: 10.5px; color: var(--text-mute);"></div>
+          </section>
+
+          <section class="card panel">
+            <div class="section-head">Tray &amp; Global Hotkeys</div>
+            <div class="check-row">
+              <span>Enable Global Hotkeys</span>
+              <input type="checkbox" id="hotkeysEnabled" checked onchange="pushAutoConfig()" />
+            </div>
+            <div class="list-item"><span class="item-title">Start / Stop Broadcast</span><span class="kbd">Ctrl+Shift+B</span></div>
+            <div class="list-item"><span class="item-title">Hop Lobby</span><span class="kbd">Ctrl+Shift+H</span></div>
+            <div class="list-item"><span class="item-title">Leave Game</span><span class="kbd">Ctrl+Shift+L</span></div>
+            <button class="btn" style="margin-top: auto;" onclick="minimizeTray()">Minimize to System Tray</button>
+          </section>
+
+          <section class="card panel">
+            <div class="section-head">Updates</div>
+            <div style="font-size: 12px; color: var(--text-dim); line-height: 1.5;">
+              Project ID: <span style="font-family:var(--font-mono);color:var(--text);">GILLA-BOT-ACMC-2026-V3.0</span><br />
+              Author: <span style="font-family:var(--font-mono);color:var(--text);">andrecmc</span>
+            </div>
+            <button class="btn btn-accent" onclick="checkUpdates()">Check GitHub Releases</button>
+            <div id="updateStatus" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-mute);"></div>
+          </section>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- BOTTOM CONSOLE -->
     <footer class="card console">
       <div class="console-head">
         <div class="section-head">Event Stream</div>
-        <button class="clear-btn" onclick="clearLogs()">Clear</button>
+        <button class="mini-btn" onclick="clearLogs()">Clear</button>
       </div>
       <div class="logs" id="logs"></div>
     </footer>
@@ -581,89 +679,59 @@
 
   <script>
     const CIRC = 2 * Math.PI * 26;
-    let currentState = "idle";
-    let audioOnly = false;
-    let isRunning = false;
-    let lastLogCount = 0;
-    let wavePhase = 0;
+    let currentState = "idle", audioOnly = false, isRunning = false, lastLogCount = 0, wavePhase = 0;
+    let mirrorEnabled = true, mirrorMode = "left", lastMirrorSeq = 0, recordEnabled = true;
+    let starredOnly = false, allClips = [];
 
-    // Mirror & recording state
-    let mirrorEnabled = true;
-    let mirrorMode = "left";
-    let lastMirrorSeq = 0;
-    let recordEnabled = true;
-
-    const canvas = document.getElementById("waveform");
-    const ctx = canvas.getContext("2d");
-
+    // Waveform
+    const canvas = document.getElementById("waveform"), ctx = canvas.getContext("2d");
     function resizeCanvas() {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(r.width * dpr));
+      canvas.height = Math.max(1, Math.floor(r.height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     window.addEventListener("resize", resizeCanvas);
     resizeCanvas();
-
-    function drawWaveform() {
-      const w = canvas.getBoundingClientRect().width;
-      const h = canvas.getBoundingClientRect().height;
-      ctx.clearRect(0, 0, w, h);
-      const bars = 40;
-      const gap = w / bars;
-      const barW = Math.max(2, gap * 0.44);
-      const midY = h / 2;
-      const color = getComputedStyle(document.body).getPropertyValue("--state-color").trim() || "#6E7687";
-
-      let speed = 0.025, amp = 0.12;
-      if (currentState === "playing") { speed = 0.13; amp = 0.86; }
-      else if (currentState === "pause" || currentState === "lobby") { speed = 0.045; amp = 0.24; }
-      else if (currentState === "searching" || currentState === "restarting") { speed = 0.07; amp = 0.34; }
-      wavePhase += speed;
-
-      for (let i = 0; i < bars; i++) {
-        const x = i * gap + (gap - barW) / 2;
-        const norm = (i / (bars - 1)) * 2 - 1;
-        const envelope = Math.cos(norm * Math.PI * 0.48);
-        const level = Math.max(0.08, Math.abs(Math.sin(wavePhase + i * 0.42) * 0.6 + Math.cos(wavePhase * 1.6 - i * 0.27) * 0.4) * amp * envelope + 0.06);
-        const bh = Math.min(h - 6, level * (h - 8));
-        ctx.fillStyle = color;
-        ctx.globalAlpha = currentState === "idle" ? 0.32 : (0.35 + level * 0.65);
-        ctx.beginPath();
-        ctx.roundRect(x, midY - bh / 2, barW, bh, barW / 2);
-        ctx.fill();
+    (function drawWave() {
+      const w = canvas.getBoundingClientRect().width, h = canvas.getBoundingClientRect().height;
+      if (w > 0 && h > 0) {
+        ctx.clearRect(0, 0, w, h);
+        const bars = 40, gap = w / bars, barW = Math.max(2, gap * 0.44), midY = h / 2;
+        const color = getComputedStyle(document.body).getPropertyValue("--state-color").trim() || "#6E7687";
+        let speed = 0.025, amp = 0.12;
+        if (currentState === "playing") { speed = 0.13; amp = 0.86; }
+        else if (currentState === "pause" || currentState === "lobby") { speed = 0.045; amp = 0.24; }
+        else if (currentState === "searching" || currentState === "restarting") { speed = 0.07; amp = 0.34; }
+        wavePhase += speed;
+        for (let i = 0; i < bars; i++) {
+          const x = i * gap + (gap - barW) / 2, env = Math.cos(((i / (bars - 1)) * 2 - 1) * Math.PI * 0.48);
+          const lvl = Math.max(0.08, Math.abs(Math.sin(wavePhase + i * 0.42) * 0.6 + Math.cos(wavePhase * 1.6 - i * 0.27) * 0.4) * amp * env + 0.06);
+          const bh = Math.min(h - 6, lvl * (h - 8));
+          ctx.fillStyle = color; ctx.globalAlpha = currentState === "idle" ? 0.32 : (0.35 + lvl * 0.65);
+          ctx.beginPath(); ctx.roundRect(x, midY - bh / 2, barW, bh, barW / 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
-      requestAnimationFrame(drawWaveform);
-    }
-    requestAnimationFrame(drawWaveform);
+      requestAnimationFrame(drawWave);
+    })();
 
-    function setRing(el, progress) {
-      el.style.strokeDashoffset = (CIRC * (1 - Math.max(0, Math.min(1, progress)))).toFixed(2);
-    }
-
-    function fmtMMSS(sec) {
-      if (sec === null || sec === undefined || sec < 0) return "--:--";
-      const s = Math.ceil(sec);
-      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    function switchTab(id) {
+      document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${id}`));
+      if (id === "clips") refreshClips();
+      if (id === "audio") loadPlaylist();
+      if (id === "cockpit") resizeCanvas();
     }
 
-    function fmtStayLabel(sec) {
-      const s = Math.round(sec);
-      if (s < 60) return `${s}s`;
-      const m = Math.floor(s / 60);
-      const r = s % 60;
-      return `${m}m ${String(r).padStart(2, "0")}s`;
-    }
+    const setRing = (el, p) => { el.style.strokeDashoffset = (CIRC * (1 - Math.max(0, Math.min(1, p)))).toFixed(2); };
+    const fmtMMSS = s => (s == null || s < 0) ? "--:--" : `${Math.floor(Math.ceil(s)/60)}:${String(Math.ceil(s)%60).padStart(2,"0")}`;
+    const fmtStay = s => s < 60 ? `${Math.round(s)}s` : `${Math.floor(s/60)}m ${String(Math.round(s)%60).padStart(2,"0")}s`;
 
     function onSliderChange() {
-      const vol = document.getElementById("volSlider").value;
-      const pause = document.getElementById("pauseSlider").value;
-      const stay = Number(document.getElementById("staySlider").value);
-      document.getElementById("volVal").textContent = `${vol}%`;
-      document.getElementById("pauseVal").textContent = `${pause}s`;
-      document.getElementById("stayVal").textContent = fmtStayLabel(stay);
+      document.getElementById("volVal").textContent = `${document.getElementById("volSlider").value}%`;
+      document.getElementById("pauseVal").textContent = `${document.getElementById("pauseSlider").value}s`;
+      document.getElementById("stayVal").textContent = fmtStay(Number(document.getElementById("staySlider").value));
       pushConfig();
     }
 
@@ -681,172 +749,276 @@
       });
     }
 
+    function pushAutoConfig() {
+      if (!window.pywebview) return;
+      window.pywebview.api.update_config({
+        schedule_enabled: document.getElementById("schedEnabled").checked,
+        schedule_start: document.getElementById("schedStart").value,
+        schedule_end: document.getElementById("schedEnd").value,
+        max_lobbies: Number(document.getElementById("maxLobbies").value) || 0,
+        skip_silent_clips: document.getElementById("skipSilent").checked,
+        silence_threshold_db: Number(document.getElementById("silThresh").value),
+        ocr_enabled: document.getElementById("ocrEnabled").checked,
+        discord_webhook_url: document.getElementById("discordUrl").value.trim(),
+        discord_notify_lobby: document.getElementById("dcLobby").checked,
+        discord_notify_clips: document.getElementById("dcClips").checked,
+        discord_notify_battery: document.getElementById("dcBatt").checked,
+        discord_upload_clips: document.getElementById("dcUpload").checked,
+        hotkeys_enabled: document.getElementById("hotkeysEnabled").checked,
+      });
+    }
+
+    function onFXChange() {
+      const pitch = Number(document.getElementById("fxPitch").value);
+      const speed = Number(document.getElementById("fxSpeed").value);
+      const dist = Number(document.getElementById("fxDist").value);
+      const stat = Number(document.getElementById("fxStatic").value);
+      const rob = Number(document.getElementById("fxRobot").value);
+      document.getElementById("fxPitchVal").textContent = `${pitch.toFixed(2)}×`;
+      document.getElementById("fxSpeedVal").textContent = `${speed.toFixed(2)}×`;
+      document.getElementById("fxDistVal").textContent = `${Math.round(dist * 100)}%`;
+      document.getElementById("fxStaticVal").textContent = `${Math.round(stat * 200)}%`;
+      document.getElementById("fxRobotVal").textContent = `${rob} Hz`;
+      if (window.pywebview) window.pywebview.api.update_config({ fx_pitch: pitch, fx_speed: speed, fx_distortion: dist, fx_static: stat, fx_robot_hz: rob });
+    }
+
+    async function resetFX() {
+      const res = await window.pywebview.api.reset_audio_fx();
+      if (res && res.config) syncFXFromConfig(res.config);
+    }
+
+    function syncFXFromConfig(c) {
+      document.getElementById("fxPitch").value = c.fx_pitch ?? 1;
+      document.getElementById("fxSpeed").value = c.fx_speed ?? 1;
+      document.getElementById("fxDist").value = c.fx_distortion ?? 0;
+      document.getElementById("fxStatic").value = c.fx_static ?? 0;
+      document.getElementById("fxRobot").value = c.fx_robot_hz ?? 0;
+      document.getElementById("fxPitchVal").textContent = `${Number(c.fx_pitch ?? 1).toFixed(2)}×`;
+      document.getElementById("fxSpeedVal").textContent = `${Number(c.fx_speed ?? 1).toFixed(2)}×`;
+      document.getElementById("fxDistVal").textContent = `${Math.round(Number(c.fx_distortion ?? 0) * 100)}%`;
+      document.getElementById("fxStaticVal").textContent = `${Math.round(Number(c.fx_static ?? 0) * 200)}%`;
+      document.getElementById("fxRobotVal").textContent = `${Number(c.fx_robot_hz ?? 0)} Hz`;
+    }
+
+    async function loadPlaylist() {
+      if (!window.pywebview) return;
+      const pl = await window.pywebview.api.get_playlist();
+      document.getElementById("playlistMode").value = pl.mode || "sequential";
+      const el = document.getElementById("playlistEl");
+      el.innerHTML = "";
+      for (const item of pl.items || []) {
+        const div = document.createElement("div");
+        div.className = "list-item" + (item.index === pl.active_index ? " active" : "");
+        div.innerHTML = `<div class="item-main" onclick="selectClip(${item.index})"><div class="item-title">${item.name}</div><div class="item-sub">${item.exists ? "READY" : "MISSING"} · ${item.path}</div></div>
+          <div class="item-actions"><button class="mini-btn danger" onclick="removeClip(${item.index})">Remove</button></div>`;
+        el.appendChild(div);
+      }
+    }
+    async function addPlaylistClip() { await window.pywebview.api.add_playlist_clip_dialog(); loadPlaylist(); }
+    async function selectClip(i) { await window.pywebview.api.select_playlist_clip(i); loadPlaylist(); }
+    async function removeClip(i) { await window.pywebview.api.remove_playlist_clip(i); loadPlaylist(); }
+    async function setPlaylistMode() { await window.pywebview.api.set_playlist_mode(document.getElementById("playlistMode").value); }
+
+    async function refreshClips() {
+      if (!window.pywebview) return;
+      const res = await window.pywebview.api.list_clips();
+      allClips = (res && res.clips) ? res.clips : [];
+      if (res && res.path) document.getElementById("clipsDirLabel").textContent = `Save location: ${res.path}`;
+      renderClips();
+    }
+    async function changeClipsDir() {
+      const res = await window.pywebview.api.choose_recordings_dir();
+      if (res && res.ok) refreshClips();
+    }
+    async function resetClipsDir() {
+      await window.pywebview.api.reset_recordings_dir();
+      refreshClips();
+    }
+    function toggleStarredFilter() {
+      starredOnly = !starredOnly;
+      document.getElementById("starredFilterBtn").classList.toggle("active", starredOnly);
+      renderClips();
+    }
+    function renderClips() {
+      const q = document.getElementById("clipSearch").value.trim().toLowerCase();
+      const el = document.getElementById("clipsEl");
+      el.innerHTML = "";
+      const filtered = allClips.filter(c => (!starredOnly || c.starred) && (!q || c.name.toLowerCase().includes(q) || (c.room_code || "").toLowerCase().includes(q)));
+      if (!filtered.length) {
+        el.innerHTML = '<div style="color:var(--text-mute);font-family:var(--font-mono);font-size:11px;padding:18px;">No matching clips in this folder yet.</div>';
+        return;
+      }
+      for (const c of filtered) {
+        const div = document.createElement("div");
+        div.className = "list-item";
+        const react = c.has_reaction ? '<span class="tag-react"> · REACTION</span>' : "";
+        const peak = c.peak_db != null ? ` · peak ${c.peak_db} dB` : "";
+        const room = c.room_code ? ` · Room ${c.room_code}` : "";
+        div.innerHTML = `<div class="item-main" onclick="openClip('${c.name.replace(/'/g,"\\'")}')"><div class="item-title">${c.starred ? "★ " : ""}${c.name}</div><div class="item-sub">${c.size_mb} MB · ${c.mtime}${room}${peak}${react}</div></div>
+          <div class="item-actions">
+            <button class="mini-btn" onclick="openClip('${c.name.replace(/'/g,"\\'")}')">Play</button>
+            <button class="mini-btn ${c.starred ? "active" : ""}" onclick="starClip('${c.name.replace(/'/g,"\\'")}')">★</button>
+            <button class="mini-btn" onclick="renameClip('${c.name.replace(/'/g,"\\'")}')">Rename</button>
+            <button class="mini-btn danger" onclick="deleteClip('${c.name.replace(/'/g,"\\'")}')">Del</button>
+          </div>`;
+        el.appendChild(div);
+      }
+    }
+    async function openClip(n) { await window.pywebview.api.open_clip(n); }
+    async function starClip(n) { await window.pywebview.api.toggle_clip_star(n); refreshClips(); }
+    async function renameClip(n) { const nv = prompt("New clip filename:", n); if (nv && nv !== n) { await window.pywebview.api.rename_clip(n, nv); refreshClips(); } }
+    async function deleteClip(n) { if (confirm(`Delete ${n}?`)) { await window.pywebview.api.delete_clip(n); refreshClips(); } }
+
+    async function renderProfiles(list) {
+      const el = document.getElementById("profilesEl");
+      el.innerHTML = "";
+      for (const p of list || []) {
+        const div = document.createElement("div");
+        div.className = "list-item";
+        div.innerHTML = `<div class="item-main" onclick="useProfile('${p.target}','${p.package}')"><div class="item-title">${p.name}</div><div class="item-sub">${p.target} · ${p.package}</div></div>
+          <div class="item-actions"><button class="mini-btn danger" onclick="delProfile('${p.name.replace(/'/g,"\\'")}')">Del</button></div>`;
+        el.appendChild(div);
+      }
+    }
+    function useProfile(t, pkg) {
+      document.getElementById("wirelessInput").value = t;
+      document.getElementById("pkgInput").value = pkg;
+      pushConfig(); connectVR();
+    }
+    async function saveProfile() {
+      const name = document.getElementById("profName").value.trim() || `Quest-${Date.now().toString().slice(-3)}`;
+      const res = await window.pywebview.api.save_device_profile(name, document.getElementById("wirelessInput").value.trim(), document.getElementById("pkgInput").value.trim());
+      if (res.ok) { document.getElementById("profName").value = ""; renderProfiles(res.profiles); }
+    }
+    async function delProfile(name) { const res = await window.pywebview.api.delete_device_profile(name); if (res.ok) renderProfiles(res.profiles); }
+    async function scanQuests() {
+      const btn = document.getElementById("scanBtn"), out = document.getElementById("scanResult");
+      btn.disabled = true; btn.textContent = "Scanning..."; out.textContent = "Probing local /24 subnet on port 5555...";
+      const res = await window.pywebview.api.scan_for_quests();
+      btn.disabled = false; btn.textContent = "Scan Wi-Fi";
+      out.textContent = res.devices && res.devices.length ? `Found: ${res.devices.join(", ")}` : "No port-5555 devices found.";
+      if (res.devices && res.devices.length) {
+        document.getElementById("wirelessInput").value = res.devices[0];
+        pushConfig();
+      }
+    }
+
+    async function testWebhook() {
+      pushAutoConfig();
+      const out = document.getElementById("webhookStatus");
+      out.textContent = "Sending test webhook...";
+      const res = await window.pywebview.api.test_discord_webhook();
+      out.textContent = res.ok ? `✓ ${res.detail}` : `✗ ${res.detail}`;
+      out.style.color = res.ok ? "var(--accent)" : "var(--danger)";
+    }
+
+    async function checkUpdates() {
+      const out = document.getElementById("updateStatus");
+      out.textContent = "Checking GitHub Releases...";
+      const res = await window.pywebview.api.check_updates();
+      if (!res.ok) { out.textContent = `Error: ${res.error}`; out.style.color = "var(--amber)"; return; }
+      out.textContent = res.update_available ? `Update available: v${res.latest} (${res.published})` : `✓ Up to date (v${res.current})`;
+      out.style.color = res.update_available ? "var(--amber)" : "var(--accent)";
+    }
+
+    function minimizeTray() { window.pywebview.api.minimize_to_tray(); }
+    function toggleAudioOnly() { audioOnly = !audioOnly; document.getElementById("audioOnlyBtn").classList.toggle("active", audioOnly); pushConfig(); }
     function toggleAutoRecord() {
       recordEnabled = !recordEnabled;
-      const btn = document.getElementById("recToggleBtn");
-      btn.classList.toggle("rec-on", recordEnabled);
-      btn.textContent = recordEnabled ? "Auto-Rec" : "Rec Off";
+      const b = document.getElementById("recToggleBtn");
+      b.classList.toggle("rec-on", recordEnabled);
+      b.textContent = recordEnabled ? "Auto-Rec" : "Rec Off";
       pushConfig();
     }
-
-    async function openRecordings() {
-      if (window.pywebview) await window.pywebview.api.open_recordings_folder();
-    }
-
-    async function loadInputDevices() {
-      if (!window.pywebview) return;
-      try {
-        const devs = await window.pywebview.api.get_input_devices();
-        const sel = document.getElementById("micInput");
-        sel.innerHTML = '<option value="quest_output">Quest Internal VR Audio (scrcpy)</option><option value="">Video only (no audio)</option>';
-        for (const d of devs) {
-          const opt = document.createElement("option");
-          opt.value = String(d.index);
-          opt.textContent = `PC Mic: ${d.name} (${d.api})`;
-          sel.appendChild(opt);
-        }
-        sel.value = "quest_output";
-      } catch (e) {}
-    }
-
-    function toggleAudioOnly() {
-      audioOnly = !audioOnly;
-      document.getElementById("audioOnlyBtn").classList.toggle("active", audioOnly);
-      pushConfig();
-    }
-
+    async function openRecordings() { await window.pywebview.api.open_recordings_folder(); }
     async function toggleMirror() {
       mirrorEnabled = !mirrorEnabled;
-      const btn = document.getElementById("mirrorToggleBtn");
-      btn.textContent = mirrorEnabled ? "Live" : "Paused";
-      btn.classList.toggle("active", mirrorEnabled);
-      if (window.pywebview) await window.pywebview.api.set_mirror_options(mirrorEnabled, mirrorMode);
+      const b = document.getElementById("mirrorToggleBtn");
+      b.textContent = mirrorEnabled ? "Live" : "Paused";
+      b.classList.toggle("active", mirrorEnabled);
+      await window.pywebview.api.set_mirror_options(mirrorEnabled, mirrorMode);
     }
-
     async function toggleMirrorMode() {
       mirrorMode = mirrorMode === "left" ? "stereo" : "left";
       document.getElementById("eyeBtn").textContent = mirrorMode === "left" ? "Left Eye" : "Stereo";
       document.getElementById("mirrorModeLabel").textContent = mirrorMode === "left" ? "SINGLE EYE" : "FULL STEREO";
-      if (window.pywebview) await window.pywebview.api.set_mirror_options(mirrorEnabled, mirrorMode);
+      await window.pywebview.api.set_mirror_options(mirrorEnabled, mirrorMode);
     }
-
-    async function toggleBot() {
-      if (!window.pywebview) return;
-      pushConfig();
-      if (isRunning) await window.pywebview.api.stop();
-      else await window.pywebview.api.start();
-    }
-
-    async function testAudio() {
-      if (!window.pywebview) return;
-      pushConfig();
-      await window.pywebview.api.play_once();
-    }
-
-    async function manualHop() {
-      if (!window.pywebview) return;
-      await window.pywebview.api.restart_now();
-    }
-
+    async function toggleBot() { pushConfig(); if (isRunning) await window.pywebview.api.stop(); else await window.pywebview.api.start(); }
+    async function testAudio() { pushConfig(); await window.pywebview.api.play_once(); }
+    async function stopAllAudio() { await window.pywebview.api.stop_all_audio(); }
+    async function manualHop() { await window.pywebview.api.restart_now(); }
+    async function leaveGame() { await window.pywebview.api.leave_game(); }
     async function connectVR() {
-      if (!window.pywebview) return;
       pushConfig();
-      const btn = document.getElementById("connectBtn");
-      btn.textContent = "Connecting...";
-      btn.disabled = true;
+      const b = document.getElementById("connectBtn");
+      b.textContent = "Connecting..."; b.disabled = true;
       await window.pywebview.api.connect_vr();
-      setTimeout(() => {
-        btn.textContent = "Connect VR";
-        btn.disabled = false;
-      }, 2200);
+      setTimeout(() => { b.textContent = "Connect VR"; b.disabled = false; }, 2200);
     }
+    async function clearLogs() { await window.pywebview.api.clear_logs(); document.getElementById("logs").innerHTML = ""; lastLogCount = 0; }
 
-    async function leaveGame() {
-      if (!window.pywebview) return;
-      await window.pywebview.api.leave_game();
-    }
-
-    async function clearLogs() {
-      if (window.pywebview) await window.pywebview.api.clear_logs();
-      document.getElementById("logs").innerHTML = "";
-      lastLogCount = 0;
-    }
-
-    function classifyLog(msg) {
-      if (msg.includes("[Lobby]")) return "log-tag-lobby";
-      if (msg.includes("[Audio]")) return "log-tag-audio";
-      if (msg.includes("[ADB]")) return "log-tag-adb";
-      if (msg.includes("WARNING") || msg.includes("Weak Charger") || msg.includes("ERROR")) return "log-tag-warn";
+    function classifyLog(m) {
+      if (m.includes("[Lobby]") || m.includes("[OCR]")) return "log-tag-lobby";
+      if (m.includes("[Audio]")) return "log-tag-audio";
+      if (m.includes("[ADB]")) return "log-tag-adb";
+      if (m.includes("[Rec]")) return "log-tag-rec";
+      if (m.includes("WARNING") || m.includes("Weak Charger") || m.includes("ERROR")) return "log-tag-warn";
       return "";
     }
 
     function applyState(s) {
-      currentState = s.phase || "idle";
-      isRunning = !!s.running;
+      currentState = s.phase || "idle"; isRunning = !!s.running;
       document.body.dataset.state = currentState;
-
-      const startBtn = document.getElementById("startBtn");
-      startBtn.classList.toggle("running", isRunning);
+      const sb = document.getElementById("startBtn");
+      sb.classList.toggle("running", isRunning);
       document.getElementById("startBtnLabel").textContent = isRunning ? "Stop Broadcast" : "Start Broadcast";
       document.getElementById("modePill").textContent = s.mode_label || "STANDBY";
-      document.getElementById("questPill").textContent = s.serial ? `QUEST: ${s.serial}` : "QUEST: DISCONNECTED";
+      document.getElementById("questPill").textContent = s.serial ? s.serial : "OFFLINE";
 
-      const bText = document.getElementById("batteryText");
-      const bFill = document.getElementById("batteryFill");
-      if (s.battery !== null && s.battery !== undefined) {
-        bText.textContent = `${s.battery}%${s.weak_charger ? " · WEAK" : ""}`;
-        bFill.style.width = `${s.battery}%`;
-        bFill.className = "battery-fill" + (s.battery <= 20 ? " low" : s.weak_charger ? " warn" : "");
-      } else {
-        bText.textContent = "--%";
-        bFill.style.width = "0%";
-      }
+      const bt = document.getElementById("batteryText"), bf = document.getElementById("batteryFill");
+      if (s.battery != null) {
+        bt.textContent = `${s.battery}%${s.weak_charger ? "!" : ""}`;
+        bf.style.width = `${s.battery}%`;
+        bf.className = "battery-fill" + (s.battery <= 20 ? " low" : s.weak_charger ? " warn" : "");
+      } else { bt.textContent = "--%"; bf.style.width = "0%"; }
 
-      document.getElementById("eyebrow").textContent = s.eyebrow || "System Ready";
-      document.getElementById("headline").textContent = s.headline || "Standing By";
-      document.getElementById("subtext").textContent = s.subtext || "";
+      document.getElementById("eyebrow").textContent = s.eyebrow;
+      document.getElementById("headline").textContent = s.headline;
+      document.getElementById("subtext").textContent = s.subtext;
       document.getElementById("waveMeta").textContent = `${s.audio_name} · ${s.audio_duration.toFixed(1)}s`;
-
-      document.getElementById("audioRingLabel").textContent = s.audio_ring_label || "Next Play";
-      document.getElementById("audioRingVal").textContent = s.audio_ring_text || "--s";
+      document.getElementById("audioRingLabel").textContent = s.audio_ring_label;
+      document.getElementById("audioRingVal").textContent = s.audio_ring_text;
       setRing(document.getElementById("audioRing"), s.audio_ring_progress || 0);
-
       document.getElementById("stayRingVal").textContent = fmtMMSS(s.stay_remaining);
       setRing(document.getElementById("stayRing"), s.stay_progress || 0);
 
-      const statLobby = document.getElementById("statLobby");
-      statLobby.textContent = s.in_lobby ? "IN LOBBY" : (s.serial ? "WAITING" : "OFFLINE");
-      statLobby.className = "stat-val " + (s.in_lobby ? "ok" : (s.serial ? "warn" : ""));
+      const rb = document.getElementById("roomBadge");
+      if (s.room_code) {
+        rb.style.display = "block";
+        rb.textContent = `ROOM: ${s.room_code}${s.room_players != null ? ` · ${s.room_players}p` : ""}`;
+      } else rb.style.display = "none";
 
+      const sl = document.getElementById("statLobby");
+      sl.textContent = s.in_lobby ? (s.room_code || "IN LOBBY") : (s.serial ? "WAITING" : "OFFLINE");
+      sl.className = "stat-val " + (s.in_lobby ? "ok" : (s.serial ? "warn" : ""));
       document.getElementById("statHops").textContent = String(s.hop_count ?? 0);
-
-      const statNet = document.getElementById("statNet");
-      statNet.textContent = `${s.udp_count ?? 0} · ${s.mic_active ? "LIVE" : "IDLE"}`;
-      statNet.className = "stat-val " + (s.mic_active ? "ok" : "");
-
-      const statPlays = document.getElementById("statPlays");
-      statPlays.textContent = s.recording_active ? `${s.play_count ?? 0} · REC` : String(s.play_count ?? 0);
-      statPlays.className = "stat-val " + (s.recording_active ? "warn" : "");
-
-      const mDot = document.getElementById("mirrorDot");
-      mDot.classList.toggle("rec", !!s.recording_active);
+      const sn = document.getElementById("statNet");
+      sn.textContent = `${s.udp_count ?? 0} · ${s.mic_active ? "LIVE" : "IDLE"}`;
+      sn.className = "stat-val " + (s.mic_active ? "ok" : "");
+      const sp = document.getElementById("statPlays");
+      sp.textContent = s.recording_active ? `${s.play_count ?? 0} · REC` : String(s.play_count ?? 0);
+      sp.className = "stat-val " + (s.recording_active ? "warn" : "");
+      document.getElementById("mirrorDot").classList.toggle("rec", !!s.recording_active);
 
       const logsEl = document.getElementById("logs");
       if (s.logs && s.logs.length < lastLogCount) { logsEl.innerHTML = ""; lastLogCount = 0; }
       if (s.logs && s.logs.length > lastLogCount) {
         for (let i = lastLogCount; i < s.logs.length; i++) {
-          const entry = s.logs[i];
-          const div = document.createElement("div");
-          div.className = "log-line";
-          const ts = document.createElement("span");
-          ts.className = "log-ts";
-          ts.textContent = entry.ts;
-          const msg = document.createElement("span");
-          msg.className = classifyLog(entry.msg);
-          msg.textContent = entry.msg;
-          div.appendChild(ts);
-          div.appendChild(msg);
-          logsEl.appendChild(div);
+          const e = s.logs[i], d = document.createElement("div");
+          d.className = "log-line";
+          d.innerHTML = `<span class="log-ts">${e.ts}</span><span class="${classifyLog(e.msg)}">${e.msg.replace(/</g,"&lt;")}</span>`;
+          logsEl.appendChild(d);
         }
         lastLogCount = s.logs.length;
         logsEl.scrollTop = logsEl.scrollHeight;
@@ -854,55 +1026,63 @@
     }
 
     async function pollState() {
-      if (window.pywebview && window.pywebview.api) {
-        try { applyState(await window.pywebview.api.get_state()); } catch (e) {}
-      }
+      try { applyState(await window.pywebview.api.get_state()); } catch (e) {}
       setTimeout(pollState, 220);
     }
 
     async function pollMirror() {
-      if (window.pywebview && window.pywebview.api) {
-        try {
-          const m = await window.pywebview.api.get_mirror_frame(lastMirrorSeq);
-          const img = document.getElementById("mirrorImg");
-          const ph = document.getElementById("mirrorPlaceholder");
-          const dot = document.getElementById("mirrorDot");
-          const fps = document.getElementById("mirrorFps");
-
-          if (m.status === "live") {
-            dot.classList.add("live");
-            fps.textContent = `${m.fps.toFixed(1)} FPS`;
-            if (m.frame) {
-              img.src = m.frame;
-              img.style.display = "block";
-              ph.style.display = "none";
-              lastMirrorSeq = m.seq;
-            }
-          } else {
-            dot.classList.remove("live");
-            fps.textContent = "-- FPS";
-            if (!m.enabled || m.status === "paused") {
-              ph.innerHTML = "MIRROR PAUSED<br />Click Live to resume Quest preview.";
-              img.style.display = "none";
-              ph.style.display = "block";
-            } else if (m.status === "no_adb") {
-              ph.innerHTML = "ADB UNAVAILABLE<br />adb.exe not found.";
-              img.style.display = "none";
-              ph.style.display = "block";
-            } else {
-              ph.innerHTML = "QUEST SIGNAL OFFLINE<br />Waiting for ADB connection...";
-              img.style.display = "none";
-              ph.style.display = "block";
-            }
-          }
-        } catch (e) {}
-      }
+      try {
+        const m = await window.pywebview.api.get_mirror_frame(lastMirrorSeq);
+        const img = document.getElementById("mirrorImg"), ph = document.getElementById("mirrorPlaceholder");
+        const dot = document.getElementById("mirrorDot"), fps = document.getElementById("mirrorFps");
+        if (m.status === "live") {
+          dot.classList.add("live"); fps.textContent = `${m.fps.toFixed(1)} FPS`;
+          if (m.frame) { img.src = m.frame; img.style.display = "block"; ph.style.display = "none"; lastMirrorSeq = m.seq; }
+        } else {
+          dot.classList.remove("live"); fps.textContent = "-- FPS";
+          img.style.display = "none"; ph.style.display = "block";
+          ph.innerHTML = !m.enabled || m.status === "paused" ? "MIRROR PAUSED<br />Click Live to resume." : "QUEST SIGNAL OFFLINE<br />Waiting for ADB connection...";
+        }
+      } catch (e) {}
       setTimeout(pollMirror, 65);
     }
 
     window.addEventListener("pywebviewready", async () => {
-      await loadInputDevices();
-      pushConfig();
+      try {
+        const devs = await window.pywebview.api.get_input_devices();
+        const sel = document.getElementById("micInput");
+        sel.innerHTML = '<option value="quest_output">Quest Internal VR Audio (scrcpy)</option><option value="">Video only (no audio)</option>';
+        for (const d of devs) {
+          const opt = document.createElement("option");
+          opt.value = String(d.index); opt.textContent = `PC Mic: ${d.name} (${d.api})`;
+          sel.appendChild(opt);
+        }
+        const cfg = await window.pywebview.api.get_config();
+        document.getElementById("volSlider").value = Math.round((cfg.volume ?? 1) * 100);
+        document.getElementById("pauseSlider").value = cfg.pause_seconds ?? 25;
+        document.getElementById("staySlider").value = cfg.lobby_stay_seconds ?? 300;
+        document.getElementById("wirelessInput").value = cfg.wireless_target || "192.168.68.81:5555";
+        document.getElementById("pkgInput").value = cfg.package || "com.playgilla.gilla";
+        document.getElementById("micInput").value = cfg.record_input_device ?? "quest_output";
+        document.getElementById("schedEnabled").checked = !!cfg.schedule_enabled;
+        document.getElementById("schedStart").value = cfg.schedule_start || "15:00";
+        document.getElementById("schedEnd").value = cfg.schedule_end || "21:00";
+        document.getElementById("maxLobbies").value = cfg.max_lobbies ?? 0;
+        document.getElementById("skipSilent").checked = !!cfg.skip_silent_clips;
+        document.getElementById("silThresh").value = cfg.silence_threshold_db ?? -36;
+        document.getElementById("silThreshVal").textContent = `${cfg.silence_threshold_db ?? -36} dB`;
+        document.getElementById("ocrEnabled").checked = cfg.ocr_enabled !== false;
+        document.getElementById("discordUrl").value = cfg.discord_webhook_url || "";
+        document.getElementById("dcLobby").checked = cfg.discord_notify_lobby !== false;
+        document.getElementById("dcClips").checked = cfg.discord_notify_clips !== false;
+        document.getElementById("dcBatt").checked = cfg.discord_notify_battery !== false;
+        document.getElementById("dcUpload").checked = !!cfg.discord_upload_clips;
+        document.getElementById("hotkeysEnabled").checked = cfg.hotkeys_enabled !== false;
+        syncFXFromConfig(cfg);
+        onSliderChange();
+        renderProfiles(cfg.device_profiles || []);
+        loadPlaylist();
+      } catch (e) {}
       pollState();
       pollMirror();
     });
