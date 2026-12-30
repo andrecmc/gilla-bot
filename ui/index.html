@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<!--
+  GILLA // Broadcast Console — UI
+  Copyright (c) 2026 andrecmc. All Rights Reserved.
+  Canonical Repository: https://github.com/andrecmc/gilla-bot
+  License: Proprietary (see LICENSE)
+  Project ID: GILLA-BOT-ACMC-2026-V2.1
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="author" content="andrecmc" />
+  <meta name="copyright" content="Copyright (c) 2026 andrecmc. All Rights Reserved." />
+  <meta name="gilla-project-id" content="GILLA-BOT-ACMC-2026-V2.1" />
+  <meta name="gilla-canonical-repo" content="https://github.com/andrecmc/gilla-bot" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GILLA // Broadcast Console</title>
+  <style>
+    :root {
+      --bg: #060709;
+      --surface: rgba(255, 255, 255, 0.032);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #F5F6F8;
+      --text-dim: #9298A5;
+      --text-mute: #5D6472;
+      --accent: #10F48B;
+      --accent-glow: rgba(16, 244, 139, 0.22);
+      --amber: #F5A623;
+      --amber-glow: rgba(245, 166, 35, 0.22);
+      --danger: #FF453A;
+      --danger-glow: rgba(255, 69, 58, 0.28);
+      --idle: #6E7687;
+      --idle-glow: rgba(110, 118, 135, 0.16);
+      --state-color: var(--idle);
+      --state-glow: var(--idle-glow);
+      --radius-lg: 18px;
+      --radius-md: 14px;
+      --font-sans: "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    }
+
+    body[data-state="searching"]  { --state-color: var(--amber); --state-glow: var(--amber-glow); }
+    body[data-state="lobby"]      { --state-color: var(--accent); --state-glow: var(--accent-glow); }
+    body[data-state="playing"]    { --state-color: var(--danger); --state-glow: var(--danger-glow); }
+    body[data-state="pause"]      { --state-color: var(--accent); --state-glow: var(--accent-glow); }
+    body[data-state="restarting"] { --state-color: var(--amber); --state-glow: var(--amber-glow); }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.048) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: radial-gradient(ellipse 85% 85% at 50% 45%, #000 35%, transparent 100%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .aurora {
+      position: fixed;
+      inset: -20%;
+      background:
+        radial-gradient(circle at 20% 22%, var(--state-glow), transparent 42%),
+        radial-gradient(circle at 82% 72%, rgba(56, 139, 253, 0.07), transparent 45%);
+      filter: blur(60px);
+      transition: background 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      display: grid;
+      grid-template-rows: 54px 1fr 126px;
+      gap: 12px;
+      padding: 14px 18px 16px;
+      max-width: 1520px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+      transition: border-color 0.25s ease, background 0.25s ease;
+    }
+
+    /* HEADER */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      border-radius: var(--radius-md);
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+
+    .beacon {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--state-color);
+      box-shadow: 0 0 14px var(--state-color);
+      transition: background 0.4s ease, box-shadow 0.4s ease;
+    }
+
+    body:not([data-state="idle"]) .beacon { animation: pulse-dot 1.8s ease-in-out infinite; }
+    @keyframes pulse-dot { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.32); opacity: 0.65; } }
+
+    .brand-title { font-weight: 700; font-size: 13.5px; letter-spacing: 0.14em; text-transform: uppercase; }
+    .brand-sub {
+      color: var(--text-mute); font-size: 11px; font-family: var(--font-mono);
+      letter-spacing: 0.06em; padding-left: 10px; border-left: 1px solid var(--border);
+    }
+
+    .status-pills { display: flex; align-items: center; gap: 9px; }
+    .pill {
+      display: flex; align-items: center; gap: 7px; padding: 5px 11px;
+      border-radius: 999px; border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.025);
+      font-size: 10.5px; font-family: var(--font-mono); letter-spacing: 0.06em; color: var(--text-dim);
+    }
+    .pill.live {
+      border-color: color-mix(in srgb, var(--state-color) 45%, transparent);
+      color: var(--state-color);
+      background: color-mix(in srgb, var(--state-color) 10%, transparent);
+    }
+
+    .battery-bar {
+      width: 24px; height: 11px; border: 1px solid var(--text-dim);
+      border-radius: 3px; padding: 1.5px; position: relative; display: flex; align-items: center;
+    }
+    .battery-bar::after {
+      content: ""; position: absolute; right: -3.5px; top: 2.5px;
+      width: 2px; height: 4px; border-radius: 0 2px 2px 0; background: var(--text-dim);
+    }
+    .battery-fill { height: 100%; width: 0%; border-radius: 1.5px; background: var(--accent); transition: width 0.5s ease, background 0.3s ease; }
+    .battery-fill.warn { background: var(--amber); }
+    .battery-fill.low  { background: var(--danger); }
+
+    /* MAIN GRID */
+    .main {
+      display: grid;
+      grid-template-columns: 1.16fr 0.92fr 1.02fr;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    /* LEFT: HERO DECK */
+    .hero {
+      padding: 22px 24px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .hero::before {
+      content: ""; position: absolute; top: 0; left: 24px; right: 24px; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--state-color), transparent);
+      opacity: 0.55;
+    }
+
+    .eyebrow {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.2em;
+      text-transform: uppercase; color: var(--state-color); margin-bottom: 8px;
+    }
+
+    .hero-headline {
+      font-size: clamp(26px, 2.7vw, 36px); font-weight: 600;
+      letter-spacing: -0.03em; line-height: 1.06; margin-bottom: 7px;
+    }
+
+    .hero-desc { font-size: 12.5px; color: var(--text-dim); line-height: 1.48; }
+
+    .waveform-wrap {
+      margin: 14px 0 12px; height: 76px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: var(--radius-md); background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.05); padding: 8px 14px; position: relative;
+    }
+    #waveform { width: 100%; height: 100%; display: block; }
+    .wave-meta {
+      position: absolute; right: 12px; bottom: 6px;
+      font-family: var(--font-mono); font-size: 9.5px; color: var(--text-mute); letter-spacing: 0.06em;
+    }
+
+    .rings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .ring-card {
+      display: flex; align-items: center; gap: 11px; padding: 10px 12px;
+      border-radius: var(--radius-md); background: rgba(255, 255, 255, 0.022); border: 1px solid var(--border);
+    }
+    .ring-svg { width: 50px; height: 50px; transform: rotate(-90deg); flex-shrink: 0; }
+    .ring-track { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 4; }
+    .ring-prog {
+      fill: none; stroke: var(--state-color); stroke-width: 4; stroke-linecap: round;
+      transition: stroke-dashoffset 0.25s linear, stroke 0.4s ease;
+    }
+    .ring-label {
+      font-family: var(--font-mono); font-size: 9.5px; text-transform: uppercase;
+      letter-spacing: 0.13em; color: var(--text-mute); margin-bottom: 2px;
+    }
+    .ring-value { font-family: var(--font-mono); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn {
+      font-family: var(--font-sans); font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em;
+      border-radius: 11px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.045);
+      color: var(--text); padding: 11px 14px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--border-strong); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0) scale(0.985); }
+
+    .btn-primary {
+      grid-column: span 2;
+      background: var(--text); color: #07080A; border-color: transparent;
+      box-shadow: 0 6px 24px rgba(255, 255, 255, 0.12); padding: 12px 16px;
+    }
+    .btn-primary:hover { background: #ffffff; box-shadow: 0 8px 28px rgba(255, 255, 255, 0.2); }
+    .btn-primary.running {
+      background: rgba(255, 69, 58, 0.14); color: #FF6B62;
+      border-color: rgba(255, 69, 58, 0.45); box-shadow: 0 6px 24px rgba(255, 69, 58, 0.16);
+    }
+    .btn-primary.running:hover { background: rgba(255, 69, 58, 0.24); }
+    .btn-toggle.active {
+      background: color-mix(in srgb, var(--amber) 14%, transparent);
+      border-color: color-mix(in srgb, var(--amber) 45%, transparent); color: var(--amber);
+    }
+    .btn-leave:hover {
+      background: rgba(255, 69, 58, 0.14);
+      border-color: rgba(255, 69, 58, 0.45);
+      color: #FF6B62;
+    }
+
+    /* MIDDLE: QUEST SCREEN MIRROR */
+    .mirror-card {
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      min-height: 0;
+    }
+    .mirror-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .mirror-title-wrap { display: flex; align-items: center; gap: 8px; }
+    .mirror-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--text-mute);
+      transition: background 0.3s ease, box-shadow 0.3s ease;
+    }
+    .mirror-dot.live { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    .mirror-dot.rec  { background: var(--danger); box-shadow: 0 0 10px var(--danger); animation: pulse-dot 1.1s ease-in-out infinite; }
+    .mini-btn.rec-on { color: #FF6B62; border-color: rgba(255, 69, 58, 0.5); background: rgba(255, 69, 58, 0.14); }
+    .field select {
+      width: 100%; background: rgba(0, 0, 0, 0.36); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 8px; color: var(--text);
+      font-family: var(--font-mono); font-size: 10.5px; outline: none;
+    }
+    .field select option { background: #101218; color: var(--text); }
+    .mirror-actions { display: flex; align-items: center; gap: 6px; }
+    .mini-btn {
+      font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--text-dim); background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px; cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .mini-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .mini-btn.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+
+    .mirror-viewport {
+      flex: 1;
+      min-height: 0;
+      border-radius: var(--radius-md);
+      background: #020203;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #mirrorImg {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: none;
+    }
+    .mirror-placeholder {
+      text-align: center;
+      padding: 16px;
+      color: var(--text-mute);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.6;
+      letter-spacing: 0.05em;
+    }
+    .mirror-hud {
+      position: absolute; left: 10px; bottom: 8px; right: 10px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none;
+      font-family: var(--font-mono); font-size: 9.5px; color: rgba(255, 255, 255, 0.72);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+    }
+
+    /* RIGHT: TELEMETRY & TUNING */
+    .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+    .bento { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .stat { padding: 12px 14px; border-radius: var(--radius-md); }
+    .stat-label {
+      font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.16em;
+      text-transform: uppercase; color: var(--text-mute); margin-bottom: 5px;
+    }
+    .stat-val { font-family: var(--font-mono); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .stat-val.ok { color: var(--accent); }
+    .stat-val.warn { color: var(--amber); }
+
+    .tuning {
+      padding: 16px 18px; flex: 1; display: flex; flex-direction: column;
+      justify-content: space-between; gap: 10px; min-height: 0;
+    }
+    .section-head {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.18em;
+      text-transform: uppercase; color: var(--text-mute);
+    }
+    .slider-group { display: flex; flex-direction: column; gap: 5px; }
+    .slider-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--text-dim); }
+    .slider-top span:last-child { font-family: var(--font-mono); color: var(--text); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+
+    input[type="range"] {
+      -webkit-appearance: none; width: 100%; height: 3px; border-radius: 99px;
+      background: rgba(255, 255, 255, 0.12); outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+      background: var(--text); border: 2px solid #07080A;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 8px rgba(0, 0, 0, 0.5);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.18); }
+
+    .target-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      padding-top: 8px; border-top: 1px solid var(--border);
+    }
+    .field label {
+      display: block; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.14em;
+      text-transform: uppercase; color: var(--text-mute); margin-bottom: 4px;
+    }
+    .field input {
+      width: 100%; background: rgba(0, 0, 0, 0.32); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 8px; color: var(--text);
+      font-family: var(--font-mono); font-size: 10.5px; outline: none;
+    }
+    .field input:focus { border-color: var(--border-strong); }
+
+    /* BOTTOM CONSOLE */
+    .console { padding: 10px 16px; display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-md); }
+    .console-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .clear-btn {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--text-mute); background: transparent; border: 1px solid transparent;
+      border-radius: 6px; padding: 2px 8px; cursor: pointer;
+    }
+    .clear-btn:hover { color: var(--text); border-color: var(--border); }
+    .logs {
+      flex: 1; overflow-y: auto; font-family: var(--font-mono); font-size: 11px;
+      line-height: 1.5; color: var(--text-dim); padding-right: 4px; user-select: text;
+    }
+    .logs::-webkit-scrollbar { width: 5px; }
+    .logs::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 99px; }
+    .log-line { display: flex; gap: 10px; }
+    .log-ts { color: var(--text-mute); flex-shrink: 0; }
+    .log-tag-lobby { color: var(--accent); }
+    .log-tag-audio { color: #FF7B72; }
+    .log-tag-adb   { color: #79C0FF; }
+    .log-tag-warn  { color: var(--amber); }
+  </style>
+</head>
+<body data-state="idle">
+  <div class="bg-grid"></div>
+  <div class="aurora"></div>
+
+  <div class="app">
+    <!-- TOP BAR -->
+    <header class="card topbar">
+      <div class="brand">
+        <div class="beacon"></div>
+        <div class="brand-title">GILLA // BOT</div>
+        <div class="brand-sub">v2.1 · Live Mirror &amp; Lobby Hopper</div>
+      </div>
+      <div class="status-pills">
+        <button class="mini-btn" id="connectBtn" onclick="connectVR()">Connect VR</button>
+        <div class="pill live" id="modePill">STANDBY</div>
+        <div class="pill" id="questPill">QUEST: DISCONNECTED</div>
+        <div class="pill" id="batteryPill">
+          <div class="battery-bar"><div class="battery-fill" id="batteryFill"></div></div>
+          <span id="batteryText">--%</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN 3-COLUMN COCKPIT -->
+    <main class="main">
+      <!-- LEFT: BROADCAST DECK -->
+      <section class="card hero">
+        <div>
+          <div class="eyebrow" id="eyebrow">System Ready</div>
+          <h1 class="hero-headline" id="headline">Standing By</h1>
+          <p class="hero-desc" id="subtext">
+            Connect your Meta Quest 2 via USB or Wireless ADB, then press Start to auto-launch GILLA, broadcast in lobbies, and hop automatically.
+          </p>
+        </div>
+
+        <div class="waveform-wrap">
+          <canvas id="waveform"></canvas>
+          <div class="wave-meta" id="waveMeta">gilla_warning_bot_v2.wav · 23.9s</div>
+        </div>
+
+        <div class="rings-row">
+          <div class="ring-card">
+            <svg class="ring-svg" viewBox="0 0 64 64">
+              <circle class="ring-track" cx="32" cy="32" r="26" />
+              <circle class="ring-prog" id="audioRing" cx="32" cy="32" r="26"
+                stroke-dasharray="163.36" stroke-dashoffset="163.36" />
+            </svg>
+            <div>
+              <div class="ring-label" id="audioRingLabel">Next Play</div>
+              <div class="ring-value" id="audioRingVal">--s</div>
+            </div>
+          </div>
+          <div class="ring-card">
+            <svg class="ring-svg" viewBox="0 0 64 64">
+              <circle class="ring-track" cx="32" cy="32" r="26" />
+              <circle class="ring-prog" id="stayRing" cx="32" cy="32" r="26"
+                stroke-dasharray="163.36" stroke-dashoffset="163.36" />
+            </svg>
+            <div>
+              <div class="ring-label">Lobby Stay</div>
+              <div class="ring-value" id="stayRingVal">--:--</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-grid">
+          <button class="btn btn-primary" id="startBtn" onclick="toggleBot()">
+            <span id="startBtnLabel">Start Broadcast</span>
+          </button>
+          <button class="btn" id="testBtn" onclick="testAudio()">Test Audio</button>
+          <button class="btn" id="hopBtn" onclick="manualHop()">Hop Lobby</button>
+          <button class="btn btn-leave" id="leaveBtn" onclick="leaveGame()">Leave Game</button>
+          <button class="btn btn-toggle" id="audioOnlyBtn" onclick="toggleAudioOnly()">Audio Only</button>
+        </div>
+      </section>
+
+      <!-- MIDDLE: LIVE QUEST SCREEN MIRROR -->
+      <section class="card mirror-card">
+        <div class="mirror-head">
+          <div class="mirror-title-wrap">
+            <div class="mirror-dot" id="mirrorDot"></div>
+            <div class="section-head">Quest Mirror</div>
+          </div>
+          <div class="mirror-actions">
+            <button class="mini-btn rec-on" id="recToggleBtn" onclick="toggleAutoRecord()">Auto-Rec</button>
+            <button class="mini-btn" onclick="openRecordings()">Clips</button>
+            <button class="mini-btn active" id="eyeBtn" onclick="toggleMirrorMode()">Left Eye</button>
+            <button class="mini-btn active" id="mirrorToggleBtn" onclick="toggleMirror()">Live</button>
+          </div>
+        </div>
+        <div class="mirror-viewport">
+          <img id="mirrorImg" alt="Quest 2 live screen mirror" />
+          <div class="mirror-placeholder" id="mirrorPlaceholder">
+            QUEST SIGNAL OFFLINE<br />Waiting for ADB connection...
+          </div>
+          <div class="mirror-hud">
+            <span id="mirrorModeLabel">SINGLE EYE</span>
+            <span id="mirrorFps">-- FPS</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: TELEMETRY & TUNING -->
+      <aside class="side">
+        <div class="bento">
+          <div class="card stat">
+            <div class="stat-label">Lobby</div>
+            <div class="stat-val" id="statLobby">OFFLINE</div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">Lobby Hops</div>
+            <div class="stat-val" id="statHops">0</div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">UDP · Mic</div>
+            <div class="stat-val" id="statNet">0 · IDLE</div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">Plays Sent</div>
+            <div class="stat-val" id="statPlays">0</div>
+          </div>
+        </div>
+
+        <div class="card tuning">
+          <div class="section-head">Broadcast &amp; Lobby Tuning</div>
+
+          <div class="slider-group">
+            <div class="slider-top">
+              <span>Output Volume</span>
+              <span id="volVal">100%</span>
+            </div>
+            <input type="range" id="volSlider" min="0" max="100" value="100" oninput="onSliderChange()" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-top">
+              <span>Pause Between Plays</span>
+              <span id="pauseVal">25s</span>
+            </div>
+            <input type="range" id="pauseSlider" min="5" max="120" value="25" oninput="onSliderChange()" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-top">
+              <span>Lobby Stay Duration</span>
+              <span id="stayVal">5m 00s</span>
+            </div>
+            <input type="range" id="staySlider" min="30" max="900" step="15" value="300" oninput="onSliderChange()" />
+          </div>
+
+          <div class="target-grid">
+            <div class="field">
+              <label for="wirelessInput">Wireless ADB</label>
+              <input id="wirelessInput" type="text" value="192.168.68.81:5555" onchange="pushConfig()" />
+            </div>
+            <div class="field">
+              <label for="pkgInput">Package ID</label>
+              <input id="pkgInput" type="text" value="com.playgilla.gilla" onchange="pushConfig()" />
+            </div>
+            <div class="field" style="grid-column: span 2;">
+              <label for="micInput">Response Audio Source (No Alert Audio)</label>
+              <select id="micInput" onchange="pushConfig()">
+                <option value="quest_output">Quest Internal VR Audio (scrcpy)</option>
+                <option value="">Video only (no audio)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- CONSOLE -->
+    <footer class="card console">
+      <div class="console-head">
+        <div class="section-head">Event Stream</div>
+        <button class="clear-btn" onclick="clearLogs()">Clear</button>
+      </div>
+      <div class="logs" id="logs"></div>
+    </footer>
+  </div>
+
+  <script>
+    const CIRC = 2 * Math.PI * 26;
+    let currentState = "idle";
+    let audioOnly = false;
+    let isRunning = false;
+    let lastLogCount = 0;
+    let wavePhase = 0;
+
+    // Mirror & recording state
+    let mirrorEnabled = true;
+    let mirrorMode = "left";
+    let lastMirrorSeq = 0;
+    let recordEnabled = true;
+
+    const canvas = document.getElementById("waveform");
+    const ctx = canvas.getContext("2d");
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    function drawWaveform() {
+      const w = canvas.getBoundingClientRect().width;
+      const h = canvas.getBoundingClientRect().height;
+      ctx.clearRect(0, 0, w, h);
+      const bars = 40;
+      const gap = w / bars;
+      const barW = Math.max(2, gap * 0.44);
+      const midY = h / 2;
+      const color = getComputedStyle(document.body).getPropertyValue("--state-color").trim() || "#6E7687";
+
+      let speed = 0.025, amp = 0.12;
+      if (currentState === "playing") { speed = 0.13; amp = 0.86; }
+      else if (currentState === "pause" || currentState === "lobby") { speed = 0.045; amp = 0.24; }
+      else if (currentState === "searching" || currentState === "restarting") { speed = 0.07; amp = 0.34; }
+      wavePhase += speed;
+
+      for (let i = 0; i < bars; i++) {
+        const x = i * gap + (gap - barW) / 2;
+        const norm = (i / (bars - 1)) * 2 - 1;
+        const envelope = Math.cos(norm * Math.PI * 0.48);
+        const level = Math.max(0.08, Math.abs(Math.sin(wavePhase + i * 0.42) * 0.6 + Math.cos(wavePhase * 1.6 - i * 0.27) * 0.4) * amp * envelope + 0.06);
+        const bh = Math.min(h - 6, level * (h - 8));
+        ctx.fillStyle = color;
+        ctx.globalAlpha = currentState === "idle" ? 0.32 : (0.35 + level * 0.65);
+        ctx.beginPath();
+        ctx.roundRect(x, midY - bh / 2, barW, bh, barW / 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(drawWaveform);
+    }
+    requestAnimationFrame(drawWaveform);
+
+    function setRing(el, progress) {
+      el.style.strokeDashoffset = (CIRC * (1 - Math.max(0, Math.min(1, progress)))).toFixed(2);
+    }
+
+    function fmtMMSS(sec) {
+      if (sec === null || sec === undefined || sec < 0) return "--:--";
+      const s = Math.ceil(sec);
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    }
+
+    function fmtStayLabel(sec) {
+      const s = Math.round(sec);
+      if (s < 60) return `${s}s`;
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}m ${String(r).padStart(2, "0")}s`;
+    }
+
+    function onSliderChange() {
+      const vol = document.getElementById("volSlider").value;
+      const pause = document.getElementById("pauseSlider").value;
+      const stay = Number(document.getElementById("staySlider").value);
+      document.getElementById("volVal").textContent = `${vol}%`;
+      document.getElementById("pauseVal").textContent = `${pause}s`;
+      document.getElementById("stayVal").textContent = fmtStayLabel(stay);
+      pushConfig();
+    }
+
+    function pushConfig() {
+      if (!window.pywebview) return;
+      window.pywebview.api.update_config({
+        volume: Number(document.getElementById("volSlider").value) / 100,
+        pause_seconds: Number(document.getElementById("pauseSlider").value),
+        lobby_stay_seconds: Number(document.getElementById("staySlider").value),
+        wireless_target: document.getElementById("wirelessInput").value.trim(),
+        package: document.getElementById("pkgInput").value.trim(),
+        audio_only: audioOnly,
+        record_enabled: recordEnabled,
+        record_input_device: document.getElementById("micInput").value,
+      });
+    }
+
+    function toggleAutoRecord() {
+      recordEnabled = !recordEnabled;
+      const btn = document.getElementById("recToggleBtn");
+      btn.classList.toggle("rec-on", recordEnabled);
+      btn.textContent = recordEnabled ? "Auto-Rec" : "Rec Off";
+      pushConfig();
+    }
+
+    async function openRecordings() {
+      if (window.pywebview) await window.pywebview.api.open_recordings_folder();
+    }
+
+    async function loadInputDevices() {
+      if (!window.pywebview) return;
+      try {
+        const devs = await window.pywebview.api.get_input_devices();
+        const sel = document.getElementById("micInput");
+        sel.innerHTML = '<option value="quest_output">Quest Internal VR Audio (scrcpy)</option><option value="">Video only (no audio)</option>';
+        for (const d of devs) {
+          const opt = document.createElement("option");
+          opt.value = String(d.index);
+          opt.textContent = `PC Mic: ${d.name} (${d.api})`;
+          sel.appendChild(opt);
+        }
+        sel.value = "quest_output";
+      } catch (e) {}
+    }
+
+    function toggleAudioOnly() {
+      audioOnly = !audioOnly;
+      document.getElementById("audioOnlyBtn").classList.toggle("active", audioOnly);
+      pushConfig();
+    }
+
+    async function toggleMirror() {
+      mirrorEnabled = !mirrorEnabled;
+      const btn = document.getElementById("mirrorToggleBtn");
+      btn.textContent = mirrorEnabled ? "Live" : "Paused";
+      btn.classList.toggle("active", mirrorEnabled);
+      if (window.pywebview) await window.pywebview.api.set_mirror_options(mirrorEnabled, mirrorMode);
+    }
+
+    async function toggleMirrorMode() {
+      mirrorMode = mirrorMode === "left" ? "stereo" : "left";
+      document.getElementById("eyeBtn").textContent = mirrorMode === "left" ? "Left Eye" : "Stereo";
+      document.getElementById("mirrorModeLabel").textContent = mirrorMode === "left" ? "SINGLE EYE" : "FULL STEREO";
+      if (window.pywebview) await window.pywebview.api.set_mirror_options(mirrorEnabled, mirrorMode);
+    }
+
+    async function toggleBot() {
+      if (!window.pywebview) return;
+      pushConfig();
+      if (isRunning) await window.pywebview.api.stop();
+      else await window.pywebview.api.start();
+    }
+
+    async function testAudio() {
+      if (!window.pywebview) return;
+      pushConfig();
+      await window.pywebview.api.play_once();
+    }
+
+    async function manualHop() {
+      if (!window.pywebview) return;
+      await window.pywebview.api.restart_now();
+    }
+
+    async function connectVR() {
+      if (!window.pywebview) return;
+      pushConfig();
+      const btn = document.getElementById("connectBtn");
+      btn.textContent = "Connecting...";
+      btn.disabled = true;
+      await window.pywebview.api.connect_vr();
+      setTimeout(() => {
+        btn.textContent = "Connect VR";
+        btn.disabled = false;
+      }, 2200);
+    }
+
+    async function leaveGame() {
+      if (!window.pywebview) return;
+      await window.pywebview.api.leave_game();
+    }
+
+    async function clearLogs() {
+      if (window.pywebview) await window.pywebview.api.clear_logs();
+      document.getElementById("logs").innerHTML = "";
+      lastLogCount = 0;
+    }
+
+    function classifyLog(msg) {
+      if (msg.includes("[Lobby]")) return "log-tag-lobby";
+      if (msg.includes("[Audio]")) return "log-tag-audio";
+      if (msg.includes("[ADB]")) return "log-tag-adb";
+      if (msg.includes("WARNING") || msg.includes("Weak Charger") || msg.includes("ERROR")) return "log-tag-warn";
+      return "";
+    }
+
+    function applyState(s) {
+      currentState = s.phase || "idle";
+      isRunning = !!s.running;
+      document.body.dataset.state = currentState;
+
+      const startBtn = document.getElementById("startBtn");
+      startBtn.classList.toggle("running", isRunning);
+      document.getElementById("startBtnLabel").textContent = isRunning ? "Stop Broadcast" : "Start Broadcast";
+      document.getElementById("modePill").textContent = s.mode_label || "STANDBY";
+      document.getElementById("questPill").textContent = s.serial ? `QUEST: ${s.serial}` : "QUEST: DISCONNECTED";
+
+      const bText = document.getElementById("batteryText");
+      const bFill = document.getElementById("batteryFill");
+      if (s.battery !== null && s.battery !== undefined) {
+        bText.textContent = `${s.battery}%${s.weak_charger ? " · WEAK" : ""}`;
+        bFill.style.width = `${s.battery}%`;
+        bFill.className = "battery-fill" + (s.battery <= 20 ? " low" : s.weak_charger ? " warn" : "");
+      } else {
+        bText.textContent = "--%";
+        bFill.style.width = "0%";
+      }
+
+      document.getElementById("eyebrow").textContent = s.eyebrow || "System Ready";
+      document.getElementById("headline").textContent = s.headline || "Standing By";
+      document.getElementById("subtext").textContent = s.subtext || "";
+      document.getElementById("waveMeta").textContent = `${s.audio_name} · ${s.audio_duration.toFixed(1)}s`;
+
+      document.getElementById("audioRingLabel").textContent = s.audio_ring_label || "Next Play";
+      document.getElementById("audioRingVal").textContent = s.audio_ring_text || "--s";
+      setRing(document.getElementById("audioRing"), s.audio_ring_progress || 0);
+
+      document.getElementById("stayRingVal").textContent = fmtMMSS(s.stay_remaining);
+      setRing(document.getElementById("stayRing"), s.stay_progress || 0);
+
+      const statLobby = document.getElementById("statLobby");
+      statLobby.textContent = s.in_lobby ? "IN LOBBY" : (s.serial ? "WAITING" : "OFFLINE");
+      statLobby.className = "stat-val " + (s.in_lobby ? "ok" : (s.serial ? "warn" : ""));
+
+      document.getElementById("statHops").textContent = String(s.hop_count ?? 0);
+
+      const statNet = document.getElementById("statNet");
+      statNet.textContent = `${s.udp_count ?? 0} · ${s.mic_active ? "LIVE" : "IDLE"}`;
+      statNet.className = "stat-val " + (s.mic_active ? "ok" : "");
+
+      const statPlays = document.getElementById("statPlays");
+      statPlays.textContent = s.recording_active ? `${s.play_count ?? 0} · REC` : String(s.play_count ?? 0);
+      statPlays.className = "stat-val " + (s.recording_active ? "warn" : "");
+
+      const mDot = document.getElementById("mirrorDot");
+      mDot.classList.toggle("rec", !!s.recording_active);
+
+      const logsEl = document.getElementById("logs");
+      if (s.logs && s.logs.length < lastLogCount) { logsEl.innerHTML = ""; lastLogCount = 0; }
+      if (s.logs && s.logs.length > lastLogCount) {
+        for (let i = lastLogCount; i < s.logs.length; i++) {
+          const entry = s.logs[i];
+          const div = document.createElement("div");
+          div.className = "log-line";
+          const ts = document.createElement("span");
+          ts.className = "log-ts";
+          ts.textContent = entry.ts;
+          const msg = document.createElement("span");
+          msg.className = classifyLog(entry.msg);
+          msg.textContent = entry.msg;
+          div.appendChild(ts);
+          div.appendChild(msg);
+          logsEl.appendChild(div);
+        }
+        lastLogCount = s.logs.length;
+        logsEl.scrollTop = logsEl.scrollHeight;
+      }
+    }
+
+    async function pollState() {
+      if (window.pywebview && window.pywebview.api) {
+        try { applyState(await window.pywebview.api.get_state()); } catch (e) {}
+      }
+      setTimeout(pollState, 220);
+    }
+
+    async function pollMirror() {
+      if (window.pywebview && window.pywebview.api) {
+        try {
+          const m = await window.pywebview.api.get_mirror_frame(lastMirrorSeq);
+          const img = document.getElementById("mirrorImg");
+          const ph = document.getElementById("mirrorPlaceholder");
+          const dot = document.getElementById("mirrorDot");
+          const fps = document.getElementById("mirrorFps");
+
+          if (m.status === "live") {
+            dot.classList.add("live");
+            fps.textContent = `${m.fps.toFixed(1)} FPS`;
+            if (m.frame) {
+              img.src = m.frame;
+              img.style.display = "block";
+              ph.style.display = "none";
+              lastMirrorSeq = m.seq;
+            }
+          } else {
+            dot.classList.remove("live");
+            fps.textContent = "-- FPS";
+            if (!m.enabled || m.status === "paused") {
+              ph.innerHTML = "MIRROR PAUSED<br />Click Live to resume Quest preview.";
+              img.style.display = "none";
+              ph.style.display = "block";
+            } else if (m.status === "no_adb") {
+              ph.innerHTML = "ADB UNAVAILABLE<br />adb.exe not found.";
+              img.style.display = "none";
+              ph.style.display = "block";
+            } else {
+              ph.innerHTML = "QUEST SIGNAL OFFLINE<br />Waiting for ADB connection...";
+              img.style.display = "none";
+              ph.style.display = "block";
+            }
+          }
+        } catch (e) {}
+      }
+      setTimeout(pollMirror, 65);
+    }
+
+    window.addEventListener("pywebviewready", async () => {
+      await loadInputDevices();
+      pushConfig();
+      pollState();
+      pollMirror();
+    });
+  </script>
+</body>
+</html>
