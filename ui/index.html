@@ -13,7 +13,7 @@
   <meta name="copyright" content="Copyright (c) 2026 andrecmc. All Rights Reserved." />
   <meta name="gilla-project-id" content="GILLA-BOT-ACMC-2026-V3.0" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GILLA // Broadcast Console v3.0</title>
+  <title>GILLA // Broadcast Console v3.1</title>
   <style>
     :root {
       --bg: #060709;
@@ -333,7 +333,7 @@
         <div class="beacon"></div>
         <div>
           <div class="brand-title">GILLA // BOT</div>
-          <div class="brand-sub">v3.0 Broadcast Console</div>
+          <div class="brand-sub">v3.1 Broadcast Console</div>
         </div>
       </div>
 
@@ -609,8 +609,11 @@
 
           <section class="card panel">
             <div style="display: flex; justify-content: space-between; align-items: center;">
-              <div class="section-head">Discord Webhook Alerts</div>
-              <button class="mini-btn active" onclick="testWebhook()">Test Webhook</button>
+              <div class="section-head">Discord Webhook &amp; Status</div>
+              <div style="display:flex;gap:6px;">
+                <button class="mini-btn active" onclick="sendDiscordStatus()">Send Status</button>
+                <button class="mini-btn" onclick="testWebhook()">Test</button>
+              </div>
             </div>
             <div class="field">
               <label>Webhook URL</label>
@@ -620,7 +623,13 @@
             <div class="check-row"><span>Notify on Clip Saved</span><input type="checkbox" id="dcClips" checked onchange="pushAutoConfig()" /></div>
             <div class="check-row"><span>Notify on Low Battery (≤ 20%)</span><input type="checkbox" id="dcBatt" checked onchange="pushAutoConfig()" /></div>
             <div class="check-row"><span>Upload Clips to Discord (≤ 8 MB)</span><input type="checkbox" id="dcUpload" onchange="pushAutoConfig()" /></div>
-            <div id="webhookStatus" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-mute); margin-top: 4px;"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-top:8px;border-top:1px solid var(--border);font-family:var(--font-mono);font-size:10.5px;color:var(--text-dim);">
+              <div>Time: <span id="dcStatTime" style="color:var(--text)">0s</span></div>
+              <div>Hops: <span id="dcStatHops" style="color:var(--text)">0</span></div>
+              <div>Videos: <span id="dcStatClips" style="color:var(--text)">0</span></div>
+              <div>Webhook Msgs: <span id="dcStatMsgs" style="color:var(--text)">0</span></div>
+            </div>
+            <div id="webhookStatus" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-mute); margin-top: 2px;"></div>
           </section>
         </div>
       </div>
@@ -656,11 +665,12 @@
           <section class="card panel">
             <div class="section-head">Updates</div>
             <div style="font-size: 12px; color: var(--text-dim); line-height: 1.5;">
-              Project ID: <span style="font-family:var(--font-mono);color:var(--text);">GILLA-BOT-ACMC-2026-V3.0</span><br />
+              Project ID: <span style="font-family:var(--font-mono);color:var(--text);">GILLA-BOT-ACMC-2026-V3.1</span><br />
               Author: <span style="font-family:var(--font-mono);color:var(--text);">andrecmc</span>
             </div>
             <button class="btn btn-accent" onclick="checkUpdates()">Check GitHub Releases</button>
             <div id="updateStatus" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-mute);"></div>
+            <button class="btn" id="openReleaseBtn" style="display:none;" onclick="openLatestRelease()">Download Update on GitHub</button>
           </section>
         </div>
       </div>
@@ -912,13 +922,35 @@
       out.style.color = res.ok ? "var(--accent)" : "var(--danger)";
     }
 
+    async function sendDiscordStatus() {
+      pushAutoConfig();
+      const out = document.getElementById("webhookStatus");
+      out.textContent = "Sending live status to Discord...";
+      const res = await window.pywebview.api.send_discord_status(false);
+      out.textContent = res.ok ? `✓ Status posted (${res.detail})` : `✗ ${res.detail}`;
+      out.style.color = res.ok ? "var(--accent)" : "var(--danger)";
+    }
+
+    let latestReleaseUrl = "";
     async function checkUpdates() {
       const out = document.getElementById("updateStatus");
+      const dlBtn = document.getElementById("openReleaseBtn");
+      dlBtn.style.display = "none";
       out.textContent = "Checking GitHub Releases...";
       const res = await window.pywebview.api.check_updates();
       if (!res.ok) { out.textContent = `Error: ${res.error}`; out.style.color = "var(--amber)"; return; }
-      out.textContent = res.update_available ? `Update available: v${res.latest} (${res.published})` : `✓ Up to date (v${res.current})`;
-      out.style.color = res.update_available ? "var(--amber)" : "var(--accent)";
+      if (res.update_available) {
+        out.textContent = `Update available: v${res.latest} (${res.published})`;
+        out.style.color = "var(--amber)";
+        latestReleaseUrl = res.url || "https://github.com/andrecmc/gilla-bot/releases/latest";
+        dlBtn.style.display = "inline-flex";
+      } else {
+        out.textContent = `✓ Up to date (v${res.current})`;
+        out.style.color = "var(--accent)";
+      }
+    }
+    async function openLatestRelease() {
+      if (latestReleaseUrl) await window.pywebview.api.open_url(latestReleaseUrl);
     }
 
     function minimizeTray() { window.pywebview.api.minimize_to_tray(); }
@@ -1010,6 +1042,13 @@
       sp.textContent = s.recording_active ? `${s.play_count ?? 0} · REC` : String(s.play_count ?? 0);
       sp.className = "stat-val " + (s.recording_active ? "warn" : "");
       document.getElementById("mirrorDot").classList.toggle("rec", !!s.recording_active);
+
+      if (s.stats) {
+        document.getElementById("dcStatTime").textContent = `${s.stats.session_time_str} (${s.stats.total_time_str} total)`;
+        document.getElementById("dcStatHops").textContent = `${s.stats.session_hops} / ${s.stats.total_hops} total`;
+        document.getElementById("dcStatClips").textContent = `${s.stats.session_clips} / ${s.stats.total_clips} total`;
+        document.getElementById("dcStatMsgs").textContent = String(s.stats.total_webhooks ?? 0);
+      }
 
       const logsEl = document.getElementById("logs");
       if (s.logs && s.logs.length < lastLogCount) { logsEl.innerHTML = ""; lastLogCount = 0; }

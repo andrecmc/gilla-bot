@@ -10,8 +10,8 @@ __author__ = "andrecmc"
 __copyright__ = "Copyright (c) 2026 andrecmc. All Rights Reserved."
 __license__ = "All Rights Reserved"
 __repo__ = "https://github.com/andrecmc/gilla-bot"
-__project_id__ = "GILLA-BOT-ACMC-2026-V3.0"
-__version__ = "3.0.0"
+__project_id__ = "GILLA-BOT-ACMC-2026-V3.1"
+__version__ = "3.1.0"
 
 import base64
 import io
@@ -239,6 +239,7 @@ class BotController:
         self._last_batt_alert_level: int | None = None
         self.play_count = 0
         self.hop_count = 0
+        self._session_start: float | None = None
         self.audio_ring_label = "Next Play"
         self.audio_ring_text = "--s"
         self.audio_ring_progress = 0.0
@@ -289,11 +290,95 @@ class BotController:
         url = str(self.cfg.get("discord_webhook_url", "")).strip()
         if not url:
             return
-        threading.Thread(
-            target=send_discord_webhook,
-            args=(url, title, desc, color, file_path),
-            daemon=True,
-        ).start()
+
+        def _send():
+            ok, _, _ = send_discord_webhook(url, title, desc, color, file_path)
+            if ok:
+                with self._lock:
+                    self.cfg["stats_total_webhooks"] = int(self.cfg.get("stats_total_webhooks", 0)) + 1
+                    save_config(self.cfg)
+
+        threading.Thread(target=_send, daemon=True).start()
+
+    @staticmethod
+    def _fmt_duration(seconds: float) -> str:
+        s = max(0, int(round(seconds)))
+        h, rem = divmod(s, 3600)
+        m, sec = divmod(rem, 60)
+        if h > 0:
+            return f"{h}h {m}m {sec}s"
+        if m > 0:
+            return f"{m}m {sec}s"
+        return f"{sec}s"
+
+    def _get_stats_snapshot(self) -> dict:
+        session_sec = (time.monotonic() - self._session_start) if (self.running and self._session_start) else 0.0
+        total_sec = float(self.cfg.get("stats_total_seconds", 0.0)) + session_sec
+        return {
+            "session_seconds": round(session_sec, 1),
+            "session_time_str": self._fmt_duration(session_sec),
+            "total_seconds": round(total_sec, 1),
+            "total_time_str": self._fmt_duration(total_sec),
+            "session_hops": self.hop_count,
+            "total_hops": int(self.cfg.get("stats_total_hops", 0)),
+            "session_clips": self.recordings_count,
+            "total_clips": int(self.cfg.get("stats_total_clips", 0)),
+            "session_plays": self.play_count,
+            "total_plays": int(self.cfg.get("stats_total_plays", 0)),
+            "total_webhooks": int(self.cfg.get("stats_total_webhooks", 0)),
+        }
+
+    def send_discord_status(self, edit_existing: bool = False) -> dict:
+        """Send (or update) a live Discord status embed with time spent, hops, clips, and webhook count."""
+        url = str(self.cfg.get("discord_webhook_url", "")).strip()
+        if not url:
+            self.log("[Discord] Set a Webhook URL in Automation first.")
+            return {"ok": False, "detail": "No webhook URL configured."}
+        snap = self._get_stats_snapshot()
+        quest_str = self.serial or "Disconnected"
+        if self.battery is not None:
+            quest_str += f" ({self.battery}%)"
+        lobby_str = f"In Lobby ({self.room_code})" if (self.in_lobby and self.room_code) else ("In Lobby" if self.in_lobby else ("Waiting" if self.running else "Standby"))
+        fields = [
+            {"name": "Session Time", "value": snap["session_time_str"], "inline": True},
+            {"name": "Total Time Spent", "value": snap["total_time_str"], "inline": True},
+            {"name": "Quest / Lobby", "value": f"{quest_str} · {lobby_str}", "inline": True},
+            {"name": "Lobbies Hopped", "value": f"{snap['session_hops']} session / {snap['total_hops']} total", "inline": True},
+            {"name": "Videos Recorded", "value": f"{snap['session_clips']} session / {snap['total_clips']} total", "inline": True},
+            {"name": "Alerts & Webhooks", "value": f"{snap['total_plays']} plays · {snap['total_webhooks']} msgs", "inline": True},
+        ]
+        edit_id = str(self.cfg.get("discord_status_message_id", "")).strip() if edit_existing else None
+        ok, detail, msg_id = send_discord_webhook(
+            url,
+            f"GILLA Bot // Live Status ({'RUNNING' if self.running else 'STANDBY'})",
+            "Live session & cumulative broadcast report from the same webhook.",
+            color=0x10F48B if self.in_lobby else (0xF5A623 if self.running else 0x58A6FF),
+            fields=fields,
+            edit_message_id=edit_id or None,
+        )
+        if not ok and edit_id and "404" in detail:
+            ok, detail, msg_id = send_discord_webhook(
+                url,
+                f"GILLA Bot // Live Status ({'RUNNING' if self.running else 'STANDBY'})",
+                "Live session & cumulative broadcast report from the same webhook.",
+                color=0x10F48B if self.in_lobby else (0xF5A623 if self.running else 0x58A6FF),
+                fields=fields,
+            )
+        if ok:
+            with self._lock:
+                self.cfg["stats_total_webhooks"] = int(self.cfg.get("stats_total_webhooks", 0)) + 1
+                if msg_id:
+                    self.cfg["discord_status_message_id"] = msg_id
+                save_config(self.cfg)
+        self.log(f"[Discord] Status report: {detail}")
+        return {"ok": ok, "detail": detail, "stats": self._get_stats_snapshot()}
+
+    def open_url(self, url: str) -> dict:
+        import webbrowser
+        if url and url.startswith("https://"):
+            webbrowser.open(url)
+            return {"ok": True}
+        return {"ok": False}
 
     # ------------------------------------------------------------------
     # Config API
@@ -515,12 +600,16 @@ class BotController:
 
     def test_discord_webhook(self) -> dict:
         url = str(self.cfg.get("discord_webhook_url", "")).strip()
-        ok, detail = send_discord_webhook(
+        ok, detail, _ = send_discord_webhook(
             url,
             "GILLA // Broadcast Console Connected",
             f"Webhook test from v{APP_VERSION} succeeded.\nQuest: `{self.serial or 'Disconnected'}`",
             color=0x10F48B,
         )
+        if ok:
+            with self._lock:
+                self.cfg["stats_total_webhooks"] = int(self.cfg.get("stats_total_webhooks", 0)) + 1
+                save_config(self.cfg)
         self.log(f"[Discord] Test webhook: {detail}")
         return {"ok": ok, "detail": detail}
 
@@ -1262,6 +1351,9 @@ class BotController:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=120, creationflags=creationflags)
             if res.returncode == 0 and out_path.is_file():
                 self.recordings_count += 1
+                with self._lock:
+                    self.cfg["stats_total_clips"] = int(self.cfg.get("stats_total_clips", 0)) + 1
+                    save_config(self.cfg)
                 size_mb = out_path.stat().st_size / (1024 * 1024)
                 self.clip_meta[out_path.name] = {
                     "starred": bool(levels["has_reaction"]),
@@ -1305,6 +1397,7 @@ class BotController:
         self._stop_event.clear()
         self.play_count = 0
         self.hop_count = 0
+        self._session_start = time.monotonic()
         self._manual_hop_requested = False
         self._lobby_deadline = None
         stay_s = int(round(self.lobby_stay_seconds))
@@ -1323,6 +1416,12 @@ class BotController:
     def stop(self) -> dict:
         if not self.running:
             return {"ok": True}
+        if self._session_start is not None:
+            elapsed = max(0.0, time.monotonic() - self._session_start)
+            with self._lock:
+                self.cfg["stats_total_seconds"] = float(self.cfg.get("stats_total_seconds", 0.0)) + elapsed
+                save_config(self.cfg)
+            self._session_start = None
         self.running = False
         self._stop_event.set()
         pygame.mixer.stop()
@@ -1434,6 +1533,9 @@ class BotController:
             self.log("[ADB] No Quest connected for lobby hop.")
             return
         self.hop_count += 1
+        with self._lock:
+            self.cfg["stats_total_hops"] = int(self.cfg.get("stats_total_hops", 0)) + 1
+            save_config(self.cfg)
         self.log(f"[Lobby] Hop #{self.hop_count}: restarting {self.package} on {serial}...")
         restart_gilla(adb_path, serial, self.package)
         self.log(f"[ADB] Relaunched {self.package}.")
@@ -1588,6 +1690,9 @@ class BotController:
                 if self.recording_active:
                     self._stop_lobby_recording()
                 self.hop_count += 1
+                with self._lock:
+                    self.cfg["stats_total_hops"] = int(self.cfg.get("stats_total_hops", 0)) + 1
+                    save_config(self.cfg)
 
                 # #5 Max-lobbies auto-stop check
                 max_l = int(self.cfg.get("max_lobbies", 0))
@@ -1629,6 +1734,9 @@ class BotController:
                     continue
 
             self.play_count += 1
+            with self._lock:
+                self.cfg["stats_total_plays"] = int(self.cfg.get("stats_total_plays", 0)) + 1
+                save_config(self.cfg)
             self.phase = "playing"
             snd.set_volume(self.volume)
             self.log(f"[Audio] Play #{self.play_count}: {self._audio_path.name} ({self._audio_duration:.1f}s).")
@@ -1729,6 +1837,7 @@ class BotController:
             "recording_active": self.recording_active,
             "record_enabled": self.record_enabled,
             "recordings_count": self.recordings_count,
+            "stats": self._get_stats_snapshot(),
             "logs": logs_copy,
         }
 

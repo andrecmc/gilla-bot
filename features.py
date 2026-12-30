@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 GITHUB_REPO = "andrecmc/gilla-bot"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_PROVENANCE_RAW = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/PROVENANCE.md"
@@ -93,6 +93,13 @@ def default_config() -> dict:
         "fx_robot_hz": 0.0,     # 0 - 180 Hz ring modulation
         # #9 Hotkeys
         "hotkeys_enabled": True,
+        # #11 Cumulative Discord Status Stats
+        "stats_total_seconds": 0.0,
+        "stats_total_hops": 0,
+        "stats_total_clips": 0,
+        "stats_total_plays": 0,
+        "stats_total_webhooks": 0,
+        "discord_status_message_id": "",
     }
 
 
@@ -262,18 +269,23 @@ def send_discord_webhook(
     description: str,
     color: int = 0x10F48B,
     file_path: Path | None = None,
-) -> tuple[bool, str]:
+    fields: list[dict] | None = None,
+    edit_message_id: str | None = None,
+) -> tuple[bool, str, str | None]:
+    """Send (or edit) a Discord webhook embed. Returns (ok, detail, message_id)."""
     url = (webhook_url or "").strip()
     if not url or not url.startswith("https://"):
-        return False, "Invalid or empty webhook URL."
+        return False, "Invalid or empty webhook URL.", None
 
-    embed = {
+    embed: dict = {
         "title": title,
         "description": description,
         "color": color,
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "footer": {"text": f"GILLA // Broadcast Console v{APP_VERSION}"},
     }
+    if fields:
+        embed["fields"] = fields
     payload_json = json.dumps({"username": "GILLA Bot", "embeds": [embed]})
 
     try:
@@ -291,32 +303,57 @@ def send_discord_webhook(
                 f"\r\n--{boundary}--\r\n".encode("utf-8"),
             ]
             body = b"".join(parts)
+            target_url = f"{url}?wait=true" if "?" not in url else f"{url}&wait=true"
             req = urllib.request.Request(
-                url,
+                target_url,
                 data=body,
                 headers={
                     "Content-Type": f"multipart/form-data; boundary={boundary}",
-                    "User-Agent": "GILLA-Bot-Console/3.0",
+                    "User-Agent": "GILLA-Bot-Console/3.1",
                 },
                 method="POST",
             )
-        else:
+        elif edit_message_id:
+            base = url.split("?", 1)[0].rstrip("/")
+            target_url = f"{base}/messages/{edit_message_id}"
             req = urllib.request.Request(
-                url,
+                target_url,
                 data=payload_json.encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
-                    "User-Agent": "GILLA-Bot-Console/3.0",
+                    "User-Agent": "GILLA-Bot-Console/3.1",
+                },
+                method="PATCH",
+            )
+        else:
+            target_url = f"{url}?wait=true" if "?" not in url else f"{url}&wait=true"
+            req = urllib.request.Request(
+                target_url,
+                data=payload_json.encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "GILLA-Bot-Console/3.1",
                 },
                 method="POST",
             )
 
         with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read().decode("utf-8", errors="ignore")
+            msg_id = None
+            try:
+                msg_id = json.loads(raw).get("id")
+            except Exception:
+                pass
             if 200 <= resp.status < 300:
-                return True, f"Sent (HTTP {resp.status})"
-            return False, f"HTTP {resp.status}"
+                return True, f"Sent (HTTP {resp.status})", msg_id
+            return False, f"HTTP {resp.status}", None
+    except urllib.error.HTTPError as exc:
+        if edit_message_id and exc.code == 404:
+            # Message deleted in Discord; caller can post a fresh one.
+            return False, "HTTP 404", None
+        return False, f"HTTP {exc.code}", None
     except Exception as exc:
-        return False, str(exc)[:140]
+        return False, str(exc)[:140], None
 
 
 # ---------------------------------------------------------------------------
