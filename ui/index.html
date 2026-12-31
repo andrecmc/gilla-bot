@@ -13,7 +13,7 @@
   <meta name="copyright" content="Copyright (c) 2026 andrecmc. All Rights Reserved." />
   <meta name="gilla-project-id" content="GILLA-BOT-ACMC-2026-V3.0" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GILLA // Broadcast Console v3.3</title>
+  <title>GILLA // Broadcast Console v3.3.1</title>
   <style>
     :root {
       --bg: #060709;
@@ -1152,11 +1152,13 @@
     }
 
     async function pollMirror() {
+      let nextMs = 250;
       try {
         const m = await window.pywebview.api.get_mirror_frame(lastMirrorSeq);
         const img = document.getElementById("mirrorImg"), ph = document.getElementById("mirrorPlaceholder");
         const dot = document.getElementById("mirrorDot"), fps = document.getElementById("mirrorFps");
         if (m.status === "live") {
+          nextMs = 90;
           dot.classList.add("live"); fps.textContent = `${m.fps.toFixed(1)} FPS`;
           if (m.frame) { img.src = m.frame; img.style.display = "block"; ph.style.display = "none"; lastMirrorSeq = m.seq; }
         } else {
@@ -1165,7 +1167,7 @@
           ph.innerHTML = !m.enabled || m.status === "paused" ? "MIRROR PAUSED<br />Click Live to resume." : "QUEST SIGNAL OFFLINE<br />Waiting for ADB connection...";
         }
       } catch (e) {}
-      setTimeout(pollMirror, 65);
+      setTimeout(pollMirror, nextMs);
     }
 
     window.addEventListener("pywebviewready", async () => {

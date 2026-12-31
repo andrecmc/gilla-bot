@@ -11,7 +11,7 @@ __copyright__ = "Copyright (c) 2026 andrecmc. All Rights Reserved."
 __license__ = "All Rights Reserved"
 __repo__ = "https://github.com/andrecmc/gilla-bot"
 __project_id__ = "GILLA-BOT-ACMC-2026-V3.3"
-__version__ = "3.3.0"
+__version__ = "3.3.1"
 
 import base64
 import io
@@ -190,7 +190,7 @@ class BotController:
     """Full v3.0 Python API bridge exposed to pywebview."""
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._shutdown_event = threading.Event()
         self._battery_wake = threading.Event()
@@ -439,6 +439,7 @@ class BotController:
 
     def update_config(self, updates: dict) -> dict:
         rebuild_audio = False
+        pending_logs: list[str] = []
         with self._lock:
             for k, v in updates.items():
                 if k == "volume":
@@ -472,7 +473,7 @@ class BotController:
                     if new_mode != self.output_mode:
                         self.output_mode = new_mode
                         label = "CABLE (AUX / USB Audio)" if new_mode == "cable" else "SPEAKER (PC Default)"
-                        self.log(f"[Audio] Output mode -> {label}")
+                        pending_logs.append(f"[Audio] Output mode -> {label}")
                     self.cfg["output_mode"] = self.output_mode
                 elif k == "cable_output_device":
                     self.cable_output_device = "" if v in (None, "", "default") else str(v).strip()
@@ -502,6 +503,8 @@ class BotController:
                 else:
                     self.cfg[k] = v
             save_config(self.cfg)
+        for msg in pending_logs:
+            self.log(msg)
         if rebuild_audio:
             threading.Thread(target=self._rebuild_active_sound, daemon=True).start()
         return {"ok": True}
@@ -2161,7 +2164,7 @@ class BotController:
 def main() -> None:
     controller = BotController()
     window = webview.create_window(
-        title="GILLA // Broadcast Console v3.0",
+        title=f"GILLA // Broadcast Console v{APP_VERSION}",
         url=str(UI_HTML),
         js_api=controller,
         width=1360,
