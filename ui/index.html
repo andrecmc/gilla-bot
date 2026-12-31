@@ -13,7 +13,7 @@
   <meta name="copyright" content="Copyright (c) 2026 andrecmc. All Rights Reserved." />
   <meta name="gilla-project-id" content="GILLA-BOT-ACMC-2026-V3.0" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GILLA // Broadcast Console v3.2</title>
+  <title>GILLA // Broadcast Console v3.3</title>
   <style>
     :root {
       --bg: #060709;
@@ -679,9 +679,12 @@
               Project ID: <span style="font-family:var(--font-mono);color:var(--text);">GILLA-BOT-ACMC-2026-V3.1</span><br />
               Author: <span style="font-family:var(--font-mono);color:var(--text);">andrecmc</span>
             </div>
-            <button class="btn btn-accent" onclick="checkUpdates()">Check GitHub Releases</button>
+            <button class="btn btn-accent" id="checkUpdateBtn" onclick="checkAndUpdate()">Check &amp; Update App</button>
+            <div class="progress-track" id="updateBarWrap" style="display:none; margin-top:4px;">
+              <div class="progress-fill" id="updateBarFill" style="width:0%;"></div>
+            </div>
             <div id="updateStatus" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-mute);"></div>
-            <button class="btn" id="openReleaseBtn" style="display:none;" onclick="openLatestRelease()">Download Update on GitHub</button>
+            <button class="btn" id="openReleaseBtn" style="display:none;" onclick="openLatestRelease()">Open GitHub Release Page</button>
           </section>
         </div>
       </div>
@@ -945,21 +948,76 @@
     }
 
     let latestReleaseUrl = "";
-    async function checkUpdates() {
+    let updatePolling = false;
+    async function pollUpdateProgress() {
+      if (updatePolling) return;
+      updatePolling = true;
+      const out = document.getElementById("updateStatus");
+      const btn = document.getElementById("checkUpdateBtn");
+      const barWrap = document.getElementById("updateBarWrap");
+      const barFill = document.getElementById("updateBarFill");
+      try {
+        while (true) {
+          const st = await window.pywebview.api.get_update_status();
+          out.textContent = st.message || "";
+          if (st.phase === "downloading" || st.phase === "installing") {
+            barWrap.style.display = "block";
+            barFill.style.width = `${st.percent || 0}%`;
+            out.style.color = "var(--accent)";
+            await new Promise(r => setTimeout(r, 400));
+            continue;
+          }
+          if (st.phase === "error") {
+            out.style.color = "var(--amber)";
+            btn.disabled = false;
+            document.getElementById("openReleaseBtn").style.display = "inline-flex";
+          } else {
+            barFill.style.width = "100%";
+            out.style.color = "var(--accent)";
+            btn.disabled = false;
+          }
+          break;
+        }
+      } catch (e) {
+        btn.disabled = false;
+      } finally {
+        updatePolling = false;
+      }
+    }
+    async function checkAndUpdate() {
       const out = document.getElementById("updateStatus");
       const dlBtn = document.getElementById("openReleaseBtn");
+      const btn = document.getElementById("checkUpdateBtn");
+      const barWrap = document.getElementById("updateBarWrap");
       dlBtn.style.display = "none";
+      barWrap.style.display = "none";
       out.textContent = "Checking GitHub Releases...";
+      out.style.color = "var(--text-mute)";
+      btn.disabled = true;
       const res = await window.pywebview.api.check_updates();
-      if (!res.ok) { out.textContent = `Error: ${res.error}`; out.style.color = "var(--amber)"; return; }
-      if (res.update_available) {
-        out.textContent = `Update available: v${res.latest} (${res.published})`;
+      if (!res.ok) {
+        out.textContent = `Error: ${res.error}`;
         out.style.color = "var(--amber)";
-        latestReleaseUrl = res.url || "https://github.com/andrecmc/gilla-bot/releases/latest";
-        dlBtn.style.display = "inline-flex";
+        btn.disabled = false;
+        return;
+      }
+      latestReleaseUrl = res.url || "https://github.com/andrecmc/gilla-bot/releases/latest";
+      if (res.update_available) {
+        out.textContent = `Update v${res.latest} found — starting download...`;
+        out.style.color = "var(--accent)";
+        const start = await window.pywebview.api.install_update(res.exe_url || "", res.latest || "", latestReleaseUrl);
+        if (!start.ok) {
+          out.textContent = `Error: ${start.error}`;
+          out.style.color = "var(--amber)";
+          dlBtn.style.display = "inline-flex";
+          btn.disabled = false;
+          return;
+        }
+        pollUpdateProgress();
       } else {
         out.textContent = `✓ Up to date (v${res.current})`;
         out.style.color = "var(--accent)";
+        btn.disabled = false;
       }
     }
     async function openLatestRelease() {
@@ -1062,6 +1120,10 @@
       sp.textContent = s.recording_active ? `${s.play_count ?? 0} · REC` : String(s.play_count ?? 0);
       sp.className = "stat-val " + (s.recording_active ? "warn" : "");
       document.getElementById("mirrorDot").classList.toggle("rec", !!s.recording_active);
+      const wInp = document.getElementById("wirelessInput");
+      if (s.wireless_target && wInp && document.activeElement !== wInp && wInp.value !== s.wireless_target) {
+        wInp.value = s.wireless_target;
+      }
 
       if (s.stats) {
         document.getElementById("dcStatTime").textContent = `${s.stats.session_time_str} (${s.stats.total_time_str} total)`;

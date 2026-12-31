@@ -10,8 +10,8 @@ __author__ = "andrecmc"
 __copyright__ = "Copyright (c) 2026 andrecmc. All Rights Reserved."
 __license__ = "All Rights Reserved"
 __repo__ = "https://github.com/andrecmc/gilla-bot"
-__project_id__ = "GILLA-BOT-ACMC-2026-V3.2"
-__version__ = "3.2.0"
+__project_id__ = "GILLA-BOT-ACMC-2026-V3.3"
+__version__ = "3.3.0"
 
 import base64
 import io
@@ -41,6 +41,7 @@ from features import (
     check_for_updates,
     create_tray_image,
     decode_audio_to_pcm,
+    download_and_launch_updater,
     extract_room_info_from_jpeg,
     is_within_schedule,
     load_clip_meta,
@@ -65,6 +66,7 @@ from gilla_bot import (
     find_adb,
     get_app_pid_and_uid,
     get_connected_device,
+    get_usb_serial,
     is_app_focused,
     is_app_mic_active,
     launch_gilla,
@@ -263,6 +265,16 @@ class BotController:
         self._rec_audio_stop = threading.Event()
         self._rec_audio_thread: threading.Thread | None = None
         self._rec_scrcpy_proc: subprocess.Popen | None = None
+
+        # Self-update state
+        self._update_state: dict = {
+            "phase": "idle",
+            "percent": 0,
+            "downloaded_mb": 0.0,
+            "total_mb": 0.0,
+            "message": "",
+            "restarting": False,
+        }
 
         # Telemetry
         self.running = False
@@ -877,6 +889,83 @@ class BotController:
             self.log(f"[Update] Check failed: {res.get('error')}")
         return res
 
+    def get_update_status(self) -> dict:
+        return dict(self._update_state)
+
+    def install_update(self, exe_url: str = "", latest_version: str = "", fallback_url: str = "") -> dict:
+        """Download the latest EXE from GitHub, replace this binary, and relaunch."""
+        if self._update_state.get("phase") in ("downloading", "installing"):
+            return {"ok": False, "error": "Update already in progress."}
+        threading.Thread(
+            target=self._install_update_thread,
+            args=(exe_url, latest_version, fallback_url),
+            daemon=True,
+        ).start()
+        return {"ok": True, "started": True}
+
+    def _install_update_thread(self, exe_url: str, latest_version: str, fallback_url: str) -> None:
+        if not exe_url:
+            check = check_for_updates()
+            if not check.get("ok"):
+                self._update_state = {
+                    "phase": "error", "percent": 0, "downloaded_mb": 0.0, "total_mb": 0.0,
+                    "message": check.get("error", "Could not reach GitHub Releases."), "restarting": False,
+                }
+                return
+            exe_url = str(check.get("exe_url", ""))
+            latest_version = str(check.get("latest", latest_version))
+            fallback_url = str(check.get("url", fallback_url))
+
+        self._update_state = {
+            "phase": "downloading", "percent": 0, "downloaded_mb": 0.0, "total_mb": 0.0,
+            "message": f"Downloading v{latest_version}...", "restarting": False,
+        }
+        self.log(f"[Update] Downloading v{latest_version} from GitHub...")
+
+        def on_progress(downloaded: int, total: int) -> None:
+            pct = int(round((downloaded / total) * 100)) if total > 0 else 0
+            dl_mb = downloaded / (1024 * 1024)
+            tot_mb = total / (1024 * 1024) if total > 0 else 0.0
+            self._update_state = {
+                "phase": "downloading",
+                "percent": min(99, pct),
+                "downloaded_mb": round(dl_mb, 1),
+                "total_mb": round(tot_mb, 1),
+                "message": (
+                    f"Downloading v{latest_version}... {pct}% ({dl_mb:.1f} / {tot_mb:.1f} MB)"
+                    if tot_mb > 0 else f"Downloading v{latest_version}... {dl_mb:.1f} MB"
+                ),
+                "restarting": False,
+            }
+
+        res = download_and_launch_updater(exe_url, latest_version, progress_cb=on_progress)
+        if not res.get("ok"):
+            err = str(res.get("error", "Update failed."))
+            self._update_state = {
+                "phase": "error", "percent": 0, "downloaded_mb": 0.0, "total_mb": 0.0,
+                "message": err, "restarting": False,
+            }
+            self.log(f"[Update] Failed: {err}")
+            return
+
+        if res.get("source_mode"):
+            url = fallback_url or "https://github.com/andrecmc/gilla-bot/releases/latest"
+            self.open_url(url)
+            self._update_state = {
+                "phase": "done", "percent": 100, "downloaded_mb": 0.0, "total_mb": 0.0,
+                "message": "Running from source — opened GitHub release page.", "restarting": False,
+            }
+            return
+
+        self._update_state = {
+            "phase": "installing", "percent": 100, "downloaded_mb": 0.0, "total_mb": 0.0,
+            "message": f"Installing v{latest_version} and restarting...", "restarting": True,
+        }
+        self.log(f"[Update] Replacing EXE and restarting into v{latest_version}...")
+        time.sleep(0.8)
+        self.shutdown()
+        os._exit(0)
+
     def check_integrity(self) -> dict:
         prov = BASE_DIR / "PROVENANCE.md"
         res = verify_self_integrity(prov if prov.is_file() else None)
@@ -979,12 +1068,33 @@ class BotController:
         threading.Thread(target=self._connect_vr_thread, daemon=True).start()
         return {"ok": True}
 
+    def _sync_wireless_via_usb(self, adb_path: str) -> str | None:
+        """Whenever a USB cable is connected, read the Quest's live Wi-Fi IP and update config if changed."""
+        usb_serial = get_usb_serial(adb_path)
+        if not usb_serial:
+            return None
+        old_target = self.wireless_target.strip()
+        w_target, changed = ensure_wireless_adb_ready(adb_path, usb_serial, old_target)
+        if w_target:
+            self.wireless_target = w_target
+            self.cfg["wireless_target"] = w_target
+            save_config(self.cfg)
+            if changed and old_target:
+                self.log(f"[ADB] Quest IP changed ({old_target} -> {w_target}) — updated & armed Wireless ADB!")
+            elif changed:
+                self.log(f"[ADB] Wireless ADB armed at {w_target} — safe to unplug USB!")
+            else:
+                self.log(f"[ADB] Verified Quest Wi-Fi IP over USB: {w_target}")
+        return w_target
+
     def _connect_vr_thread(self) -> None:
         adb_path = find_adb()
         if not adb_path:
             self.log("[ADB] ERROR: adb.exe not found.")
             return
-        target = self.wireless_target.strip()
+        # Always check USB cable FIRST so a changed Quest Wi-Fi IP is detected and replaced immediately.
+        w_from_usb = self._sync_wireless_via_usb(adb_path)
+        target = (w_from_usb or self.wireless_target).strip()
         if target:
             self.log(f"[ADB] Trying Wireless ADB connect to {target}...")
             try:
@@ -1001,16 +1111,6 @@ class BotController:
             self.log("[ADB] Could not find an authorized Quest. Check USB cable, Wi-Fi IP, or headset prompt.")
             return
 
-        self.serial = serial
-        if ":" not in serial:
-            self.log(f"[ADB] USB Quest detected ({serial}) — enabling Wireless ADB (port 5555)...")
-            w_target = ensure_wireless_adb_ready(adb_path, serial)
-            if w_target:
-                self.wireless_target = w_target
-                self.cfg["wireless_target"] = w_target
-                save_config(self.cfg)
-                serial = get_connected_device(adb_path, w_target) or serial
-                self.log(f"[ADB] Wireless ADB armed at {w_target} — safe to unplug USB!")
         self.serial = serial
         self._mirror_serial = serial
         self._mirror_restart.set()
@@ -1752,6 +1852,9 @@ class BotController:
         while not self._stop_event.is_set():
             now = time.monotonic()
             try:
+                # Always verify live Wi-Fi IP whenever USB is plugged in (even if a stale wireless entry exists).
+                if get_usb_serial(adb_path) and last_serial is None:
+                    self._sync_wireless_via_usb(adb_path)
                 serial = get_connected_device(adb_path, self.wireless_target or None)
             except Exception as exc:
                 self.log(f"[ADB] Device check error: {exc}")
@@ -1776,14 +1879,9 @@ class BotController:
 
             if serial != last_serial:
                 if ":" not in serial:
-                    self.log(f"[ADB] USB Quest detected ({serial}) — arming Wireless ADB (port 5555)...")
-                    w_target = ensure_wireless_adb_ready(adb_path, serial)
+                    w_target = self._sync_wireless_via_usb(adb_path)
                     if w_target:
-                        self.wireless_target = w_target
-                        self.cfg["wireless_target"] = w_target
-                        save_config(self.cfg)
                         serial = get_connected_device(adb_path, w_target) or serial
-                        self.log(f"[ADB] Wireless ADB armed at {w_target} — safe to unplug USB!")
                 self.serial = serial
                 last_serial = serial
                 last_in_lobby = None
@@ -2019,6 +2117,7 @@ class BotController:
             "audio_name": self._audio_path.name,
             "audio_duration": self._audio_duration,
             "serial": self.serial or self._mirror_serial,
+            "wireless_target": self.wireless_target,
             "in_lobby": self.in_lobby,
             "room_code": self.room_code,
             "room_players": self.room_players,

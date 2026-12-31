@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.3.0"
 GITHUB_REPO = "andrecmc/gilla-bot"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_PROVENANCE_RAW = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/PROVENANCE.md"
@@ -616,6 +616,17 @@ def check_for_updates() -> dict:
             nums = re.findall(r"\d+", v)
             return tuple(int(x) for x in nums[:3]) if nums else (0,)
 
+        exe_url = ""
+        exe_size = 0
+        exe_name = ""
+        for asset in data.get("assets") or []:
+            name = str(asset.get("name", ""))
+            if name.lower().endswith(".exe"):
+                exe_url = str(asset.get("browser_download_url", ""))
+                exe_size = int(asset.get("size") or 0)
+                exe_name = name
+                break
+
         update_available = parse_v(latest_tag) > parse_v(APP_VERSION)
         return {
             "ok": True,
@@ -623,10 +634,108 @@ def check_for_updates() -> dict:
             "latest": latest_tag or data.get("tag_name", "unknown"),
             "update_available": update_available,
             "url": html_url,
+            "exe_url": exe_url,
+            "exe_name": exe_name,
+            "exe_size": exe_size,
             "published": published,
+            "frozen": bool(getattr(sys, "frozen", False)),
         }
     except Exception as exc:
         return {"ok": False, "current": APP_VERSION, "error": str(exc)[:120]}
+
+
+def download_and_launch_updater(exe_url: str, version: str, progress_cb=None) -> dict:
+    """Download the new GILLA_Bot_UI.exe and launch a detached helper script to replace & restart."""
+    if not exe_url:
+        return {"ok": False, "error": "No .exe release asset found on GitHub."}
+    if not getattr(sys, "frozen", False):
+        return {
+            "ok": True,
+            "source_mode": True,
+            "restarting": False,
+            "message": "Running from Python source — opening GitHub release page.",
+        }
+
+    updates_dir = APPDATA_DIR / "updates"
+    updates_dir.mkdir(parents=True, exist_ok=True)
+    safe_ver = re.sub(r"[^0-9A-Za-z._-]", "_", version or "latest")
+    part_path = updates_dir / f"GILLA_Bot_UI_{safe_ver}.exe.part"
+    new_exe = updates_dir / f"GILLA_Bot_UI_{safe_ver}.exe"
+    target_exe = Path(sys.executable).resolve()
+    pid = os.getpid()
+
+    try:
+        req = urllib.request.Request(
+            exe_url,
+            headers={"User-Agent": "GILLA-Bot-Console/3.3"},
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            downloaded = 0
+            with open(part_path, "wb") as f:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if progress_cb:
+                        progress_cb(downloaded, total)
+
+        if not part_path.is_file() or part_path.stat().st_size < 1_000_000:
+            try:
+                part_path.unlink()
+            except Exception:
+                pass
+            return {"ok": False, "error": "Downloaded update file was incomplete."}
+
+        if new_exe.exists():
+            new_exe.unlink()
+        part_path.replace(new_exe)
+
+        bat_path = updates_dir / "apply_update.bat"
+        bat_text = f"""@echo off
+setlocal
+set "PID={pid}"
+set "SRC={new_exe}"
+set "DST={target_exe}"
+:waitloop
+tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL
+if "%ERRORLEVEL%"=="0" (
+    timeout /t 1 /nobreak >NUL
+    goto waitloop
+)
+timeout /t 1 /nobreak >NUL
+move /Y "%SRC%" "%DST%" >NUL
+if errorlevel 1 (
+    copy /Y "%SRC%" "%DST%" >NUL
+)
+start "" "%DST%"
+del "%~f0"
+"""
+        bat_path.write_text(bat_text, encoding="utf-8")
+
+        creationflags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
+        subprocess.Popen(
+            ["cmd.exe", "/c", str(bat_path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            creationflags=creationflags,
+            close_fds=True,
+        )
+        return {"ok": True, "restarting": True, "source_mode": False, "target": str(target_exe)}
+    except Exception as exc:
+        try:
+            if part_path.is_file():
+                part_path.unlink()
+        except Exception:
+            pass
+        return {"ok": False, "error": str(exc)[:160]}
 
 
 def verify_self_integrity(local_provenance: Path | None = None) -> dict:
