@@ -13,7 +13,7 @@
   <meta name="copyright" content="Copyright (c) 2026 andrecmc. All Rights Reserved." />
   <meta name="gilla-project-id" content="GILLA-BOT-ACMC-2026-V3.0" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GILLA // Broadcast Console v3.1.1</title>
+  <title>GILLA // Broadcast Console v3.2</title>
   <style>
     :root {
       --bg: #060709;
@@ -453,6 +453,17 @@
           <div class="card panel" style="flex: 1; justify-content: space-between;">
             <div class="section-head">Quick Tuning</div>
 
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+              <button class="btn btn-toggle active" id="modeSpeakerBtn" onclick="setOutputMode('speaker')">Speaker Mode</button>
+              <button class="btn btn-toggle" id="modeCableBtn" onclick="setOutputMode('cable')">Cable Mode</button>
+            </div>
+            <div class="field" id="cableOutRow" style="display: none;">
+              <label for="cableOutSelect">Cable Output Device (3.5mm Aux / USB)</label>
+              <select id="cableOutSelect" onchange="pushConfig()">
+                <option value="">System Default (3.5mm Aux Jack)</option>
+              </select>
+            </div>
+
             <div class="slider-group">
               <div class="slider-top"><span>Output Volume</span><span id="volVal">100%</span></div>
               <input type="range" id="volSlider" min="0" max="100" value="100" oninput="onSliderChange()" />
@@ -689,7 +700,7 @@
 
   <script>
     const CIRC = 2 * Math.PI * 26;
-    let currentState = "idle", audioOnly = false, isRunning = false, lastLogCount = 0, wavePhase = 0;
+    let currentState = "idle", audioOnly = false, outputMode = "speaker", isRunning = false, lastLogCount = 0, wavePhase = 0;
     let mirrorEnabled = true, mirrorMode = "left", lastMirrorSeq = 0, recordEnabled = true;
     let starredOnly = false, allClips = [];
 
@@ -754,6 +765,8 @@
         wireless_target: document.getElementById("wirelessInput").value.trim(),
         package: document.getElementById("pkgInput").value.trim(),
         audio_only: audioOnly,
+        output_mode: outputMode,
+        cable_output_device: document.getElementById("cableOutSelect").value,
         record_enabled: recordEnabled,
         record_input_device: document.getElementById("micInput").value,
       });
@@ -955,6 +968,13 @@
 
     function minimizeTray() { window.pywebview.api.minimize_to_tray(); }
     function toggleAudioOnly() { audioOnly = !audioOnly; document.getElementById("audioOnlyBtn").classList.toggle("active", audioOnly); pushConfig(); }
+    function applyOutputModeUI(mode) {
+      outputMode = mode === "cable" ? "cable" : "speaker";
+      document.getElementById("modeSpeakerBtn").classList.toggle("active", outputMode === "speaker");
+      document.getElementById("modeCableBtn").classList.toggle("active", outputMode === "cable");
+      document.getElementById("cableOutRow").style.display = outputMode === "cable" ? "flex" : "none";
+    }
+    function setOutputMode(mode) { applyOutputModeUI(mode); pushConfig(); }
     function toggleAutoRecord() {
       recordEnabled = !recordEnabled;
       const b = document.getElementById("recToggleBtn");
@@ -1096,7 +1116,17 @@
           opt.value = String(d.index); opt.textContent = `PC Mic: ${d.name} (${d.api})`;
           sel.appendChild(opt);
         }
+        const outDevs = await window.pywebview.api.get_output_devices();
+        const outSel = document.getElementById("cableOutSelect");
+        outSel.innerHTML = '<option value="">System Default (3.5mm Aux Jack)</option>';
+        for (const d of outDevs) {
+          const opt = document.createElement("option");
+          opt.value = String(d.index); opt.textContent = `${d.name} (${d.api})`;
+          outSel.appendChild(opt);
+        }
         const cfg = await window.pywebview.api.get_config();
+        applyOutputModeUI(cfg.output_mode || "speaker");
+        document.getElementById("cableOutSelect").value = cfg.cable_output_device || "";
         document.getElementById("volSlider").value = Math.round((cfg.volume ?? 1) * 100);
         document.getElementById("pauseSlider").value = cfg.pause_seconds ?? 25;
         document.getElementById("staySlider").value = cfg.lobby_stay_seconds ?? 300;

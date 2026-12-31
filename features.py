@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-APP_VERSION = "3.1.1"
+APP_VERSION = "3.2.0"
 GITHUB_REPO = "andrecmc/gilla-bot"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_PROVENANCE_RAW = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/PROVENANCE.md"
@@ -58,6 +58,8 @@ def default_config() -> dict:
         "wireless_target": "192.168.68.81:5555",
         "package": "com.playgilla.gilla",
         "audio_only": False,
+        "output_mode": "speaker",       # speaker | cable
+        "cable_output_device": "",      # "" = system default (3.5mm aux jack), or device index string
         "record_enabled": True,
         "record_input_device": "quest_output",
         "recordings_dir": "",

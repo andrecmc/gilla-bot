@@ -10,8 +10,8 @@ __author__ = "andrecmc"
 __copyright__ = "Copyright (c) 2026 andrecmc. All Rights Reserved."
 __license__ = "All Rights Reserved"
 __repo__ = "https://github.com/andrecmc/gilla-bot"
-__project_id__ = "GILLA-BOT-ACMC-2026-V3.1"
-__version__ = "3.1.1"
+__project_id__ = "GILLA-BOT-ACMC-2026-V3.2"
+__version__ = "3.2.0"
 
 import base64
 import io
@@ -136,6 +136,36 @@ def list_input_devices() -> list[dict]:
     return out
 
 
+def list_output_devices() -> list[dict]:
+    out: list[dict] = []
+    seen: set[str] = set()
+    try:
+        devices = sd.query_devices()
+        for i, d in enumerate(devices):
+            if d["max_output_channels"] <= 0:
+                continue
+            api = sd.query_hostapis(d["hostapi"])["name"]
+            if api not in ("MME", "Windows WASAPI"):
+                continue
+            name = str(d["name"]).strip()
+            if name.lower().startswith("microsoft sound mapper"):
+                continue
+            key = f"{name.lower()}|{api}"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({
+                "index": i,
+                "name": name,
+                "api": api,
+                "channels": int(min(2, d["max_output_channels"])),
+                "samplerate": int(round(d["default_samplerate"])),
+            })
+    except Exception:
+        pass
+    return out
+
+
 def get_battery_info(adb_path: str, serial: str) -> tuple[int | None, bool]:
     res = run_adb(adb_path, "-s", serial, "shell", "dumpsys", "battery")
     if res.returncode != 0:
@@ -177,6 +207,9 @@ class BotController:
         self.wireless_target = str(self.cfg.get("wireless_target", "192.168.68.81:5555"))
         self.package = str(self.cfg.get("package", GILLA_PACKAGE or "com.playgilla.gilla"))
         self.audio_only = bool(self.cfg.get("audio_only", False))
+        raw_out_mode = str(self.cfg.get("output_mode", "speaker")).strip().lower()
+        self.output_mode = raw_out_mode if raw_out_mode in ("speaker", "cable") else "speaker"
+        self.cable_output_device = str(self.cfg.get("cable_output_device", "")).strip()
         self.record_enabled = bool(self.cfg.get("record_enabled", True))
         self.record_input_device: str | int | None = self.cfg.get("record_input_device", "quest_output")
 
@@ -199,6 +232,8 @@ class BotController:
             save_config(self.cfg)
         self._sound_cache: dict[str, tuple[np.ndarray, int]] = {}
         self._active_sound: pygame.mixer.Sound | None = None
+        self._active_pcm: np.ndarray | None = None
+        self._active_sr: int = 44100
         self._audio_path: Path = DEFAULT_AUDIO
         self._audio_duration: float = 23.93
 
@@ -418,6 +453,18 @@ class BotController:
                 elif k == "audio_only":
                     self.audio_only = bool(v)
                     self.cfg["audio_only"] = self.audio_only
+                elif k == "output_mode":
+                    new_mode = str(v).strip().lower()
+                    if new_mode not in ("speaker", "cable"):
+                        new_mode = "speaker"
+                    if new_mode != self.output_mode:
+                        self.output_mode = new_mode
+                        label = "CABLE (AUX / USB Audio)" if new_mode == "cable" else "SPEAKER (PC Default)"
+                        self.log(f"[Audio] Output mode -> {label}")
+                    self.cfg["output_mode"] = self.output_mode
+                elif k == "cable_output_device":
+                    self.cable_output_device = "" if v in (None, "", "default") else str(v).strip()
+                    self.cfg["cable_output_device"] = self.cable_output_device
                 elif k == "record_enabled":
                     self.record_enabled = bool(v)
                     self.cfg["record_enabled"] = self.record_enabled
@@ -589,10 +636,15 @@ class BotController:
             wav_bytes = write_wav_bytes(fx_pcm, out_sr)
             snd = pygame.mixer.Sound(file=io.BytesIO(wav_bytes))
             snd.set_volume(self.volume)
+            pcm_copy = np.asarray(fx_pcm, dtype=np.float32)
+            if pcm_copy.ndim == 1:
+                pcm_copy = pcm_copy[:, None]
             with self._lock:
                 self._active_sound = snd
+                self._active_pcm = pcm_copy
+                self._active_sr = int(out_sr)
                 self._audio_path = path
-                self._audio_duration = float(snd.get_length())
+                self._audio_duration = float(len(pcm_copy)) / max(1.0, float(out_sr))
         except Exception as exc:
             self.log(f"[Audio] FX/load error ({path.name}): {exc}")
 
@@ -842,6 +894,86 @@ class BotController:
 
     def get_input_devices(self) -> list[dict]:
         return list_input_devices()
+
+    def get_output_devices(self) -> list[dict]:
+        return list_output_devices()
+
+    def _resolve_cable_device_index(self) -> int | None:
+        raw = (self.cable_output_device or "").strip()
+        if not raw or raw == "default":
+            return None
+        try:
+            idx = int(raw)
+            info = sd.query_devices(idx)
+            if info["max_output_channels"] > 0:
+                return idx
+        except Exception:
+            pass
+        # Fallback match by substring in case Windows renumbered devices
+        low = raw.lower()
+        try:
+            for i, d in enumerate(sd.query_devices()):
+                if d["max_output_channels"] > 0 and low in str(d["name"]).lower():
+                    return i
+        except Exception:
+            pass
+        return None
+
+    def _play_active_audio(self, label: str, should_stop) -> bool:
+        """Play active audio using Speaker Mode (pygame default) or Cable Mode (sounddevice output)."""
+        with self._lock:
+            snd = self._active_sound
+            pcm = self._active_pcm
+            sr = self._active_sr
+            duration = max(0.1, self._audio_duration)
+            mode = self.output_mode
+
+        if mode == "cable" and pcm is not None and len(pcm) > 0:
+            dev_idx = self._resolve_cable_device_index()
+            try:
+                dev_info = sd.query_devices(dev_idx) if dev_idx is not None else sd.query_devices(kind="output")
+                max_ch = int(dev_info.get("max_output_channels", 2))
+                ch = 2 if max_ch >= 2 else 1
+                data = pcm
+                if data.shape[1] == 1 and ch == 2:
+                    data = np.repeat(data, 2, axis=1)
+                elif data.shape[1] > ch:
+                    data = data[:, :ch]
+                start_t = time.monotonic()
+                chunk = 2048
+                with sd.OutputStream(samplerate=sr, device=dev_idx, channels=ch, dtype="float32") as stream:
+                    pos = 0
+                    total = len(data)
+                    while pos < total:
+                        if should_stop():
+                            return False
+                        end = min(total, pos + chunk)
+                        buf = np.clip(data[pos:end] * float(self.volume), -1.0, 1.0).astype(np.float32, copy=False)
+                        stream.write(buf)
+                        pos = end
+                        elapsed = time.monotonic() - start_t
+                        self.audio_ring_label = label
+                        self.audio_ring_text = f"{max(0, duration - elapsed):.0f}s"
+                        self.audio_ring_progress = min(1.0, elapsed / duration)
+                return True
+            except Exception as exc:
+                self.log(f"[Audio] Cable output error: {exc} (falling back to speaker)")
+
+        if snd is None:
+            return False
+        snd.set_volume(self.volume)
+        ch = snd.play()
+        start_t = time.monotonic()
+        while ch is not None and ch.get_busy():
+            if should_stop():
+                ch.stop()
+                return False
+            elapsed = time.monotonic() - start_t
+            self.audio_ring_label = label
+            self.audio_ring_text = f"{max(0, duration - elapsed):.0f}s"
+            self.audio_ring_progress = min(1.0, elapsed / duration)
+            time.sleep(0.1)
+        return True
 
     def connect_vr(self) -> dict:
         threading.Thread(target=self._connect_vr_thread, daemon=True).start()
@@ -1486,6 +1618,10 @@ class BotController:
         self.running = False
         self._stop_event.set()
         pygame.mixer.stop()
+        try:
+            sd.stop()
+        except Exception:
+            pass
         self.phase = "idle"
         self.in_lobby = False
         self._lobby_deadline = None
@@ -1504,6 +1640,10 @@ class BotController:
         self._audio_cancel.set()
         try:
             pygame.mixer.stop()
+        except Exception:
+            pass
+        try:
+            sd.stop()
         except Exception:
             pass
         if not self.running:
@@ -1525,22 +1665,18 @@ class BotController:
         return {"ok": True}
 
     def _play_test_thread(self) -> None:
-        snd = self._active_sound
-        if snd is None:
+        if self._active_sound is None and self._active_pcm is None:
             return
-        snd.set_volume(self.volume)
-        self.log(f"[Audio] Test play: {self._audio_path.name} ({self._audio_duration:.1f}s).")
-        ch = snd.play()
+        mode_tag = "CABLE" if self.output_mode == "cable" else "SPEAKER"
+        self.log(f"[Audio] Test play [{mode_tag}]: {self._audio_path.name} ({self._audio_duration:.1f}s).")
         prev_phase = self.phase
         if not self.running:
             self.phase = "playing"
-            start_t = time.monotonic()
-            while ch is not None and ch.get_busy() and not self.running:
-                elapsed = time.monotonic() - start_t
-                self.audio_ring_label = "Test Play"
-                self.audio_ring_text = f"{max(0, self._audio_duration - elapsed):.0f}s"
-                self.audio_ring_progress = min(1.0, elapsed / max(0.1, self._audio_duration))
-                time.sleep(0.1)
+        self._play_active_audio(
+            "Test Play",
+            lambda: self._audio_cancel.is_set() or (self.running and prev_phase != "playing"),
+        )
+        if not self.running:
             self.phase = prev_phase
             self.audio_ring_label = "Next Play"
             self.audio_ring_text = "--s"
@@ -1799,26 +1935,28 @@ class BotController:
                 self.cfg["stats_total_plays"] = int(self.cfg.get("stats_total_plays", 0)) + 1
                 save_config(self.cfg)
             self.phase = "playing"
-            snd.set_volume(self.volume)
-            self.log(f"[Audio] Play #{self.play_count}: {self._audio_path.name} ({self._audio_duration:.1f}s).")
-            ch = snd.play()
-            start_t = time.monotonic()
+            mode_tag = "CABLE" if self.output_mode == "cable" else "SPEAKER"
+            self.log(f"[Audio] Play #{self.play_count} [{mode_tag}]: {self._audio_path.name} ({self._audio_duration:.1f}s).")
+            interrupted = {"reason": ""}
 
-            while ch is not None and ch.get_busy() and not self._stop_event.is_set() and not self._audio_cancel.is_set():
+            def _should_stop_play() -> bool:
+                if self._stop_event.is_set():
+                    interrupted["reason"] = "stop"
+                    return True
+                if self._audio_cancel.is_set():
+                    interrupted["reason"] = "cancel"
+                    return True
                 if not (self.audio_only or self.in_lobby):
-                    ch.stop()
-                    self.log(f"[Audio] Play #{self.play_count} interrupted (hopping lobby).")
-                    break
-                elapsed = time.monotonic() - start_t
-                self.audio_ring_label = "Playing"
-                self.audio_ring_text = f"{max(0, self._audio_duration - elapsed):.0f}s"
-                self.audio_ring_progress = min(1.0, elapsed / max(0.1, self._audio_duration))
-                self._stop_event.wait(0.1)
+                    interrupted["reason"] = "hop"
+                    return True
+                return False
+
+            finished = self._play_active_audio("Playing", _should_stop_play)
+            if not finished and interrupted["reason"] == "hop":
+                self.log(f"[Audio] Play #{self.play_count} interrupted (hopping lobby).")
 
             if self._audio_cancel.is_set():
                 self._audio_cancel.clear()
-                if ch is not None:
-                    ch.stop()
 
             if self._stop_event.is_set():
                 break
