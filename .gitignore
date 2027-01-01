@@ -1,6 +1,7 @@
 # Build outputs & portable binaries (uploaded via GitHub Releases)
 build/
 dist/
+dist_tmp/
 *.spec
 __pycache__/
 *.pyc
