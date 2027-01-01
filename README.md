@@ -22,6 +22,10 @@ Grab **`GILLA_Bot_UI.exe`** from the **Releases** page — it is fully portable 
 - **Auto Lobby Recording:** Captures Quest video + **internal VR response audio** (zero PC alert audio) and saves `.mp4` clips to `%USERPROFILE%\Downloads\gilla_recordings\`.
 - **Never-Sleep & Battery Monitor:** Applies Horizon OS stay-awake settings, sends periodic `prox_close` wake pings, and refreshes Quest battery every 60 seconds.
 
+## Source Code
+
+All application source code, UI files, icons, and warning audio are located inside the [`Source code/`](./Source%20code) folder.
+
 ## Usage
 
 1. Download **`GILLA_Bot_UI.exe`** from **Releases**.
